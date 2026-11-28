@@ -652,3 +652,17 @@ async def test_real_sdk_sends_image_and_strict_json_schema(config):
     image_input = captured["input"][0]["content"][1]
     assert image_input["type"] == "input_image"
     assert image_input["image_url"].startswith("data:image/png;base64,")
+
+
+def test_truncated_model_answer_returns_502_instead_of_500(client, config):
+    from openai import LengthFinishReasonError
+
+    parse = AsyncMock(side_effect=LengthFinishReasonError(completion=SimpleNamespace(usage=None)))
+    fake_openai = SimpleNamespace(responses=SimpleNamespace(parse=parse))
+    client.app.state.captura = Captura(fake_openai, config, "Personalidad")
+    payload = {"texto": "Agenda esto", "imagen_base64": PNG_BASE64}
+
+    response = client.post("/captura", json=payload, headers=AUTH)
+
+    assert response.status_code == 502
+    parse.assert_awaited_once()

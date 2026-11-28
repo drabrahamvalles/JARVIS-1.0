@@ -8,7 +8,15 @@ from typing import Annotated
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, RateLimitError
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AsyncOpenAI,
+    OpenAIError,
+    RateLimitError,
+)
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app import salud
@@ -236,7 +244,7 @@ def create_app(
             raise HTTPException(504, "OpenAI tardó demasiado en responder") from None
         except RateLimitError:
             raise HTTPException(503, "OpenAI está ocupado o sin cuota disponible") from None
-        except (APIStatusError, APIConnectionError, BrainError) as exc:
+        except (APIStatusError, APIConnectionError, OpenAIError, BrainError) as exc:
             logger.warning("ask_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible obtener una respuesta de OpenAI") from None
 
@@ -273,7 +281,7 @@ def create_app(
             raise HTTPException(504, "OpenAI tardó demasiado en responder") from None
         except RateLimitError:
             raise HTTPException(503, "OpenAI está ocupado o sin cuota disponible") from None
-        except (APIStatusError, APIConnectionError, BriefingError) as exc:
+        except (APIStatusError, APIConnectionError, OpenAIError, BriefingError) as exc:
             logger.warning("briefing_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible generar el briefing") from None
 
@@ -301,7 +309,13 @@ def create_app(
             raise HTTPException(504, "OpenAI tardó demasiado en responder") from None
         except RateLimitError:
             raise HTTPException(503, "OpenAI está ocupado o sin cuota disponible") from None
-        except (APIStatusError, APIConnectionError, CapturaError) as exc:
+        except (
+            APIStatusError,
+            APIConnectionError,
+            OpenAIError,
+            ValidationError,
+            CapturaError,
+        ) as exc:
             logger.warning("captura_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible analizar la captura") from None
 
@@ -326,6 +340,8 @@ def create_app(
             APIConnectionError,
             APITimeoutError,
             RateLimitError,
+            OpenAIError,
+            ValidationError,
             RuntimeError,
             httpx.HTTPError,
         ) as exc:
@@ -402,6 +418,8 @@ def create_app(
             APIConnectionError,
             APITimeoutError,
             RateLimitError,
+            OpenAIError,
+            ValidationError,
             RuntimeError,
         ) as exc:
             logger.warning("revision_correo_failed kind=%s", type(exc).__name__)
