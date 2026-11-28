@@ -67,6 +67,11 @@ semana. Si falla el pronóstico o la agenda está vacía, el servidor lo indica.
   Markdown y en alrededor de 110 palabras.
 - El resumen del lunes menciona lluvia de 50 % o más, cambios de al menos
   5 °C y frío o calor notables en una o dos oraciones.
+- Los lunes el servidor también lee Google Calendar de martes a domingo y arma
+  `agenda_semana` con números exactos: total de eventos, el día más cargado (si
+  tiene dos o más) y hasta 4 destacados (vuelos y eventos de día completo). El
+  modelo lo dice en una oración («En la semana tiene 9 eventos; el miércoles es el
+  día más cargado, con 4, y el viernes vuela a Miami.»). Si Calendar falla, se omite.
 - El servidor elimina avisos contradictorios y añade los avisos de clima no
   disponible y agenda vacía cuando corresponden. Usa una plantilla fija si
   detecta varios errores o si un error deja el texto incoherente al corregirlo.
@@ -466,6 +471,21 @@ guarda en Firestore (`usuarios/{id}/estado/whoop_token`) junto con una huella
 del token del secreto; si el secreto cambia porque se volvió a autorizar, se usa
 el del secreto. Solo hay una instancia de Cloud Run y un candado en memoria, así
 que no hay dos refrescos al mismo tiempo.
+
+## Salud de las conexiones
+
+`app/salud.py` anota en `usuarios/{id}/estado/salud` el último resultado de cada
+conexión: WHOOP (cada consulta), Gmail (revisión de correo y avisos de voz) y
+Calendar (avisos de salida, cada 10 minutos; la revisión de correo solo anota sus
+fallos, porque si no hubo qué agendar no lo usó). Si una se cae, el briefing lo dice al final: «Aviso: perdí la conexión con
+WHOOP; hay que revisarla.»
+
+- Un rechazo de permiso (`token HTTP 400/401` al refrescar WHOOP o Gmail, o `HTTP
+  401/403` de Google) se avisa en el siguiente briefing: no se arregla solo y casi
+  siempre significa volver a autorizar.
+- Cualquier otro fallo (red, 500, tiempo agotado) solo se avisa si se repite dos
+  veces seguidas. Un éxito borra el contador.
+- `GET /estado` (con token) devuelve el último resultado de cada conexión.
 
 ## Recordatorios por voz (fase 4.4)
 

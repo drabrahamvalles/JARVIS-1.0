@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, RateLimitError
 from starlette.concurrency import run_in_threadpool
 
+from app import salud
 from app.avisos import Avisos
 from app.brain import Brain, BrainError
 from app.briefing import Briefing, BriefingError
@@ -95,16 +96,33 @@ async def append_email_notices(answer: str, context) -> str:
     return f"{answer} {sentence}"
 
 
+async def append_health_warning(answer: str, context) -> str:
+    """Si se perdió una conexión, el briefing lo dice al final."""
+    if context.store is None:
+        return answer
+    try:
+        state = await run_in_threadpool(context.store.read_salud)
+    except Exception as exc:
+        logger.warning("storage_failed operation=health_read kind=%s", type(exc).__name__)
+        return answer
+    sentence = salud.health_sentence(state)
+    return f"{answer} {sentence}" if sentence else answer
+
+
 async def whoop_summary(context) -> dict | None:
     """Resumen de WHOOP, o None si no está conectado o no respondió."""
     zone, _ = active_timezone(context)
     try:
-        return await get_whoop().summary(zone, context.store)
+        summary = await get_whoop().summary(zone, context.store)
     except WhoopNoConfigurado:
         return None
-    except (WhoopError, TimeoutError, ValueError) as exc:
+    except (WhoopError, TimeoutError, ValueError, httpx.HTTPError) as exc:
+        # Un corte de red con WHOOP nunca debe tumbar el briefing.
         logger.warning("whoop_failed kind=%s", type(exc).__name__)
+        await salud.record(context.store, "whoop", False, exc)
         return None
+    await salud.record(context.store, "whoop", True)
+    return summary
 
 
 def create_app(
@@ -235,6 +253,7 @@ def create_app(
                     service.create(payload, context), whoop_summary(context)
                 )
                 answer = await append_email_notices(answer, context)
+                answer = await append_health_warning(answer, context)
             # El texto de WHOOP lo arma el servidor con los números exactos.
             if whoop is None or whoop["estado"] == "sin_datos":
                 return BriefingResponse(respuesta=answer)
@@ -331,12 +350,17 @@ def create_app(
                 result = await service.run(context.store, zone)
                 # Aprender lugares y hacer preguntas por iniciativa propia (según la hora).
                 result.update(await Rutina(service.speak).run(context.store, zone))
-                return result
         except (CalendarioNoConfigurado, GmailNoConfigurado):
             return {"hablados": []}
         except (CalendarioError, GmailError, TimeoutError, httpx.HTTPError) as exc:
+            if isinstance(exc, CalendarioError):
+                await salud.record(context.store, "calendario", False, exc)
+            elif isinstance(exc, GmailError):
+                await salud.record(context.store, "gmail", False, exc)
             logger.warning("avisos_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible revisar los avisos") from None
+        await salud.record(context.store, "calendario", True)
+        return result
 
     @application.post("/tareas/revisar-correo", dependencies=[Depends(require_token)])
     async def revisar_correo(request: Request) -> dict:
@@ -349,13 +373,20 @@ def create_app(
         )
         try:
             async with asyncio.timeout(150):
-                return await service.revisar(context)
+                result = await service.revisar(context)
         except (GmailNoConfigurado, CalendarioNoConfigurado):
             raise HTTPException(503, "Gmail o Calendar no están conectados") from None
+        except GmailError as exc:
+            await salud.record(context.store, "gmail", False, exc)
+            logger.warning("revision_correo_failed kind=%s", type(exc).__name__)
+            raise HTTPException(502, "No fue posible revisar el correo") from None
+        except CalendarioError as exc:
+            await salud.record(context.store, "calendario", False, exc)
+            logger.warning("revision_correo_failed kind=%s", type(exc).__name__)
+            raise HTTPException(502, "No fue posible revisar el correo") from None
         except (
-            GmailError,
-            CalendarioError,
             TimeoutError,
+            httpx.HTTPError,
             APIStatusError,
             APIConnectionError,
             APITimeoutError,
@@ -364,6 +395,16 @@ def create_app(
         ) as exc:
             logger.warning("revision_correo_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible revisar el correo") from None
+        # Calendar no se marca aquí: si no hubo qué agendar, no se usó. Lo prueban los avisos.
+        await salud.record(context.store, "gmail", True)
+        return result
+
+    @application.get("/estado", dependencies=[Depends(require_token)])
+    async def estado(request: Request) -> dict:
+        """Último resultado de cada conexión (WHOOP, Gmail, Calendar)."""
+        store = request.app.state.resolver.store
+        state = await run_in_threadpool(store.read_salud) if store is not None else None
+        return {"conexiones": state or {}, "aviso": salud.health_sentence(state)}
 
     @application.post("/whoop", response_model=WhoopResponse, dependencies=[Depends(require_token)])
     async def whoop(payload: WhoopRequest, request: Request) -> WhoopResponse:

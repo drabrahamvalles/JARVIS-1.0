@@ -39,6 +39,8 @@ class Store(Protocol):
     def read_ubicacion(self) -> dict | None: ...
     def read_expediente(self) -> dict | None: ...
     def read_rutina(self) -> dict | None: ...
+    def read_salud(self) -> dict | None: ...
+    def write_salud(self, state: dict) -> None: ...
     def read_revision_whatsapp(self) -> dict | None: ...
     def write_revision_whatsapp(self, state: dict) -> None: ...
     def write_rutina(self, state: dict) -> None: ...
@@ -79,6 +81,7 @@ class LocalStore:
         self.ubicacion_path = user_path / "ubicacion.json"
         self.expediente_path = user_path / "expediente.json"
         self.rutina_path = user_path / "rutina.json"
+        self.salud_path = user_path / "salud.json"
         self.whatsapp_path = user_path / "revision_whatsapp.json"
         self.ubicaciones_path = user_path / "ubicaciones.json"
 
@@ -197,6 +200,13 @@ class LocalStore:
 
     def read_revision_whatsapp(self) -> dict | None:
         return self._read_owned(self.whatsapp_path)
+
+    def read_salud(self) -> dict | None:
+        data = self._read_owned(self.salud_path)
+        return {k: v for k, v in data.items() if k != "usuario_id"} if data else None
+
+    def write_salud(self, state: dict) -> None:
+        timezone_state.write_json_atomically(self.salud_path, {"usuario_id": self.user_id, **state})
 
     def write_revision_whatsapp(self, state: dict) -> None:
         timezone_state.write_json_atomically(
@@ -361,6 +371,13 @@ class FirestoreStore:
 
     def read_revision_whatsapp(self) -> dict | None:
         return self._read_state("revision_whatsapp")
+
+    def read_salud(self) -> dict | None:
+        data = self._read_state("salud")
+        return {k: v for k, v in data.items() if k != "usuario_id"} if data else None
+
+    def write_salud(self, state: dict) -> None:
+        self._write_state("salud", state)
 
     def write_revision_whatsapp(self, state: dict) -> None:
         self._write_state("revision_whatsapp", state)
