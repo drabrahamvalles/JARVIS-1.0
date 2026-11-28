@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 from app.calendario import CalendarioError, CalendarioNoConfigurado, get_calendar
 from app.context import ToolContext, active_timezone
+from app.expediente import normalized
 from app.registry import tool
 
 DURACION_POR_DEFECTO = timedelta(hours=1)
@@ -51,7 +52,16 @@ async def crear_evento(
             return {"ok": False, "mensaje": "La duración del evento no es válida."}
         end = end + timedelta(days=1)  # Google usa fin exclusivo en eventos de todo el día.
     place = " ".join((lugar or "").split())[:300] or None
+    start_text = (
+        start.strftime("%Y-%m-%d %H:%M") if isinstance(start, datetime) else start.isoformat()
+    )
+    day = start.date() if isinstance(start, datetime) else start
     try:
+        # Si el mismo evento ya está (por ejemplo, el usuario repitió la petición después de
+        # un error), no se duplica.
+        for existing in await get_calendar().list_events(day, day, zone_name):
+            if existing.inicio == start_text and normalized(existing.titulo) == normalized(title):
+                return {"ok": True, "ya_existia": True, "evento": existing.para_modelo()}
         event = await get_calendar().create_event(title, start, end, zone_name, place)
     except CalendarioNoConfigurado:
         return {"ok": False, "mensaje": "El calendario todavía no está conectado a JARVIS."}

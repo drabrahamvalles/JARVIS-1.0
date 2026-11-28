@@ -369,3 +369,19 @@ async def test_create_event_rejects_bad_input(google, tmp_path):
         "ok"
     ] is False
     assert google.created == []
+
+
+async def test_create_event_twice_does_not_duplicate(google, tmp_path):
+    from app.tools.crear_evento import crear_evento
+
+    context = context_for(tmp_path, zone="America/Monterrey")
+    future = (datetime.now(UTC) + timedelta(days=3)).date()
+    first = await crear_evento("Cena con la abuela", f"{future} 19:00", None, None, context=context)
+    again = await crear_evento(
+        "cena con la  abuela", f"{future} 19:00", None, None, context=context
+    )
+    assert first["ok"] is True and again == {**again, "ok": True, "ya_existia": True}
+    assert len(google.created) == 1
+    # Otra hora sí es otro evento.
+    await crear_evento("Cena con la abuela", f"{future} 21:00", None, None, context=context)
+    assert len(google.created) == 2
