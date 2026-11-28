@@ -3,7 +3,8 @@ import logging
 import re
 import time
 import unicodedata
-from datetime import date, datetime
+from collections import Counter
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 from openai import AsyncOpenAI
 
 from app.brain import TokenUsage, estimate_cost_usd
+from app.calendario import Evento, get_calendar
 from app.context import ToolContext, active_timezone
 from app.schemas import BriefingRequest
 from app.settings import AppConfig
@@ -314,6 +316,39 @@ def _weekly_overview(days: list[dict[str, Any]], config: AppConfig) -> dict[str,
     }
 
 
+MAX_DESTACADOS = 4
+
+
+def _weekly_agenda(events: list[Evento], today: date) -> dict[str, Any]:
+    """Resumen exacto de martes a domingo: total, día más cargado y lo destacado."""
+    per_day: Counter[date] = Counter()
+    highlights = []
+    for event in events:
+        try:
+            day = date.fromisoformat(event.inicio[:10])
+        except ValueError:
+            continue
+        if not today < day <= today + timedelta(days=6):
+            continue
+        per_day[day] += 1
+        # Destacados: vuelos y eventos de día completo (vacaciones, guardias, congresos).
+        if event.todo_el_dia or "vuelo" in event.titulo.casefold():
+            item = {"dia": WEEKDAYS[day.weekday()], "titulo": event.titulo}
+            if not event.todo_el_dia:
+                item["hora"] = event.inicio[11:16]
+            highlights.append(item)
+    busiest = None
+    if per_day:
+        day, count = max(per_day.items(), key=lambda pair: (pair[1], -pair[0].toordinal()))
+        if count >= 2:
+            busiest = {"dia": WEEKDAYS[day.weekday()], "eventos": count}
+    return {
+        "total_eventos": sum(per_day.values()),
+        "dia_mas_cargado": busiest,
+        "destacados": highlights[:MAX_DESTACADOS],
+    }
+
+
 def _forecast_for_date(
     weather: dict[str, object], target: date
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -356,6 +391,9 @@ class Briefing:
             if city is None and request.lat is None:
                 city = self.config.ciudad
             is_monday = request.fecha_iso.weekday() == 0
+            week_agenda = (
+                await self._week_agenda(request.fecha_iso, timezone) if is_monday else None
+            )
             trusted_data = {
                 "saludo_exacto": _greeting(local_now.hour),
                 "fecha_hablada_exacta": _spoken_date(request.fecha_iso),
@@ -368,6 +406,7 @@ class Briefing:
                 "panorama_semana": (
                     _weekly_overview(week, self.config) if is_monday and today is not None else None
                 ),
+                "agenda_semana": week_agenda,
                 "eventos": _sort_events(request.eventos),
                 "recordatorios": request.recordatorios,
             }
@@ -403,6 +442,17 @@ class Briefing:
                 latency_ms=round((time.perf_counter() - started_at) * 1000),
             )
 
+    async def _week_agenda(self, today: date, timezone: str) -> dict[str, Any] | None:
+        try:
+            events = await get_calendar().list_events(
+                today + timedelta(days=1), today + timedelta(days=6), timezone
+            )
+        except Exception as exc:
+            # Es un extra del lunes: ningún fallo de Calendar debe tumbar el briefing.
+            logger.warning("briefing_week_agenda_failed kind=%s", type(exc).__name__)
+            return None
+        return _weekly_agenda(events, today)
+
     async def _weather(self, context: ToolContext) -> dict[str, object] | None:
         try:
             return await obtener_clima(context=context)
@@ -427,7 +477,13 @@ class Briefing:
             "presentes: ‘Se espera una semana soleada y calurosa, con máximas de 34 grados.’; "
             "‘Semana fresca; el jueves y el sábado se esperan lluvias.’; ‘Empieza caluroso, pero a "
             "partir del miércoles baja la temperatura.’ Si las cuatro listas están vacías, basta "
-            "con decir que será una semana estable. Después menciona todos los eventos, en el "
+            "con decir que será una semana estable. "
+            "Solo si es_lunes es verdadero y agenda_semana no es nulo, añade una oración sobre "
+            "la agenda de martes a domingo con esos datos exactos: total_eventos, el "
+            "dia_mas_cargado si existe y los destacados (vuelos y días completos), por ejemplo "
+            "‘En la semana tiene 9 eventos; el miércoles es el día más cargado, con 4, y el "
+            "viernes vuela a Miami.’ Si total_eventos es 0, di que la semana viene libre. "
+            "Después menciona todos los eventos de hoy, en el "
             "orden recibido, y luego todos los recordatorios. Omite la agenda si ambas listas "
             "están vacías. El servidor añade esos avisos. No ofrezcas ampliar, no añadas "
             "información, no uses "

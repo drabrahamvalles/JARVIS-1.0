@@ -388,3 +388,98 @@ async def test_empty_location_uses_monterrey_for_weather_and_spoken_city(config,
     assert captured["context"].latitud_clima == config.latitud_por_defecto
     assert captured["context"].longitud_clima == config.longitud_por_defecto
     assert captured["context"].zona_horaria == "America/Monterrey"
+
+
+def _event(start, title="Consulta", all_day=False):
+    from app.calendario import Evento
+
+    return Evento("0:x", title, start, start, all_day, None, 0)
+
+
+def test_weekly_agenda_counts_busiest_day_and_highlights():
+    from app.briefing import _weekly_agenda
+
+    events = [
+        _event("2026-11-03 09:00"),
+        _event("2026-11-04 09:00"),
+        _event("2026-11-04 12:00"),
+        _event("2026-11-04 17:00"),
+        _event("2026-11-06 15:00", "Vuelo MTY → MIA (AA 123)"),
+        _event("2026-11-07", "Congreso de Psiquiatría", all_day=True),
+        _event("2026-11-02 10:00"),  # Hoy: no cuenta en la semana.
+        _event("2026-11-09 10:00"),  # El otro lunes: fuera.
+    ]
+    assert _weekly_agenda(events, date(2026, 11, 2)) == {
+        "total_eventos": 6,
+        "dia_mas_cargado": {"dia": "miércoles", "eventos": 3},
+        "destacados": [
+            {"dia": "viernes", "titulo": "Vuelo MTY → MIA (AA 123)", "hora": "15:00"},
+            {"dia": "sábado", "titulo": "Congreso de Psiquiatría"},
+        ],
+    }
+    # Semana libre o sin un día con dos o más eventos.
+    assert _weekly_agenda([], date(2026, 11, 2)) == {
+        "total_eventos": 0,
+        "dia_mas_cargado": None,
+        "destacados": [],
+    }
+    assert (
+        _weekly_agenda([_event("2026-11-03 09:00")], date(2026, 11, 2))["dia_mas_cargado"] is None
+    )
+
+
+async def test_monday_reads_the_week_from_calendar_and_tuesday_does_not(config, monkeypatch):
+    from app import calendario
+
+    freeze_local_hour(monkeypatch, 7)
+    monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=None))
+    calls = []
+
+    class FakeCalendar:
+        async def list_events(self, first_day, last_day, zone_name, text=None):
+            calls.append((first_day, last_day))
+            return [_event("2026-11-04 09:00"), _event("2026-11-04 12:00")]
+
+    calendario.set_calendar(FakeCalendar())
+    try:
+        context = ToolContext("America/Monterrey", "coordenadas", "Monterrey")
+        briefing, create = service(config, "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre.")
+        monday = BriefingRequest(fecha_iso="2026-11-02", eventos=[], recordatorios=[])
+        await briefing.create(monday, context)
+        assert calls == [(date(2026, 11, 3), date(2026, 11, 8))]
+        assert trusted_data(create)["agenda_semana"]["dia_mas_cargado"] == {
+            "dia": "miércoles",
+            "eventos": 2,
+        }
+        assert "agenda_semana" in create.await_args.kwargs["instructions"]
+
+        briefing, create = service(config, "Buenos días, Dr. Valles. Hoy es martes 3 de noviembre.")
+        tuesday = BriefingRequest(fecha_iso="2026-11-03", eventos=[], recordatorios=[])
+        await briefing.create(tuesday, context)
+        assert len(calls) == 1 and trusted_data(create)["agenda_semana"] is None
+    finally:
+        calendario.set_calendar(None)
+
+
+async def test_monday_calendar_network_error_keeps_the_briefing(config, monkeypatch):
+    import httpx
+
+    from app import calendario
+
+    freeze_local_hour(monkeypatch, 7)
+    monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=None))
+
+    class OfflineCalendar:
+        async def list_events(self, *args, **kwargs):
+            raise httpx.ConnectError("sin red")
+
+    calendario.set_calendar(OfflineCalendar())
+    try:
+        text = "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre."
+        briefing, create = service(config, text)
+        request = BriefingRequest(fecha_iso="2026-11-02", eventos=[], recordatorios=[])
+        context = ToolContext("America/Monterrey", "coordenadas", "Monterrey")
+        assert (await briefing.create(request, context)).startswith(text)
+        assert trusted_data(create)["agenda_semana"] is None
+    finally:
+        calendario.set_calendar(None)
