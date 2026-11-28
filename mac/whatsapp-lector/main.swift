@@ -190,11 +190,13 @@ if state == nil {
     state = State(ultimo: first.first?[0] as? Int64 ?? 0)
 }
 
-let fresh = rows(
+let batch = rows(
     query(db, messageSQL + " AND m.Z_PK > ? ORDER BY m.Z_PK LIMIT 3000") {
         sqlite3_bind_int64($0, 1, state!.ultimo)
-    }
-).filter { !excluded.contains($0.chatName.lowercased()) }
+    })
+// El avance se cuenta con todo el lote: si solo hubo chats excluidos, igual se avanza.
+let newest = batch.map(\.pk).max() ?? state!.ultimo
+let fresh = batch.filter { !excluded.contains($0.chatName.lowercased()) }
 
 var outgoing: [[String: Any]] = []
 var sentIds = Set<Int64>()
@@ -211,7 +213,6 @@ for row in fresh where mentionsDate(row.text) {
     }
 }
 
-let newest = fresh.map(\.pk).max() ?? state!.ultimo
 if !outgoing.isEmpty {
     var request = URLRequest(url: URL(string: config.url + "/whatsapp/mensajes")!)
     request.httpMethod = "POST"
