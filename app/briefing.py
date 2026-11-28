@@ -444,8 +444,9 @@ class Briefing:
 
     async def _week_agenda(self, today: date, timezone: str) -> dict[str, Any] | None:
         try:
+            # Una semana de doctor pasa fácil de 25 eventos: se pide hasta 250.
             events = await get_calendar().list_events(
-                today + timedelta(days=1), today + timedelta(days=6), timezone
+                today + timedelta(days=1), today + timedelta(days=6), timezone, limit=250
             )
         except Exception as exc:
             # Es un extra del lunes: ningún fallo de Calendar debe tumbar el briefing.

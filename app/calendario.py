@@ -159,7 +159,12 @@ class GoogleCalendar:
         return url if event_id is None else f"{url}/{quote(event_id, safe='')}"
 
     async def list_events(
-        self, first_day: date, last_day: date, zone_name: str, text: str | None = None
+        self,
+        first_day: date,
+        last_day: date,
+        zone_name: str,
+        text: str | None = None,
+        limit: int = MAX_EVENTOS,
     ) -> list[Evento]:
         zone = ZoneInfo(zone_name)
         time_min = datetime.combine(first_day, time.min, zone).isoformat()
@@ -169,7 +174,7 @@ class GoogleCalendar:
             "timeMax": time_max,
             "singleEvents": "true",
             "orderBy": "startTime",
-            "maxResults": MAX_EVENTOS,
+            "maxResults": limit,
             "timeZone": zone_name,
         }
         if text:
@@ -190,7 +195,7 @@ class GoogleCalendar:
         unique: dict[tuple[str, str, str], Evento] = {}
         for event in events:
             unique.setdefault((event.titulo, event.inicio, event.fin), event)
-        return sorted(unique.values(), key=lambda event: event.inicio)[:MAX_EVENTOS]
+        return sorted(unique.values(), key=lambda event: event.inicio)[:limit]
 
     async def get_event(self, event_id: str, zone_name: str) -> Evento | None:
         index, raw_id = decode_event_id(event_id)

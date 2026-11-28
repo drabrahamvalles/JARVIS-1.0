@@ -436,8 +436,8 @@ async def test_monday_reads_the_week_from_calendar_and_tuesday_does_not(config, 
     calls = []
 
     class FakeCalendar:
-        async def list_events(self, first_day, last_day, zone_name, text=None):
-            calls.append((first_day, last_day))
+        async def list_events(self, first_day, last_day, zone_name, text=None, limit=25):
+            calls.append((first_day, last_day, limit))
             return [_event("2026-11-04 09:00"), _event("2026-11-04 12:00")]
 
     calendario.set_calendar(FakeCalendar())
@@ -446,7 +446,7 @@ async def test_monday_reads_the_week_from_calendar_and_tuesday_does_not(config, 
         briefing, create = service(config, "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre.")
         monday = BriefingRequest(fecha_iso="2026-11-02", eventos=[], recordatorios=[])
         await briefing.create(monday, context)
-        assert calls == [(date(2026, 11, 3), date(2026, 11, 8))]
+        assert calls == [(date(2026, 11, 3), date(2026, 11, 8), 250)]
         assert trusted_data(create)["agenda_semana"]["dia_mas_cargado"] == {
             "dia": "miércoles",
             "eventos": 2,
