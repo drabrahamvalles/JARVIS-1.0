@@ -16,7 +16,10 @@ iPhone (Configuración → Apps → Mail → Cuentas).
    1. **Obtener detalles de correo** → *Cuerpo*.
    2. **Leer texto** → el cuerpo, **Voz 2**, Español (México), «Esperar hasta que
       termine» encendido.
-   3. **Si** el cuerpo **contiene** `?`:
+   3. **Obtener ubicación actual** (precisión Óptima) → **Obtener contenido de URL**
+      `POST /ubicacion` con `{"lat": …, "lon": …, "motivo": "aviso"}`. Así JARVIS sabe
+      si ya salió antes de decirle «ya va tarde».
+   4. **Si** el cuerpo **contiene** `?`:
       1. **Dictar texto**.
       2. **Obtener ubicación actual** (precisión Óptima).
       3. **Obtener contenido de URL** → `POST /ask` igual que el Atajo JARVIS, con el
@@ -39,3 +42,9 @@ Automatizaciones (Atajos → Automatización → **+** → **Hora del día**), t
 
 Para que la ubicación sea exacta: Configuración → Privacidad y seguridad → Localización →
 Atajos → **Ubicación exacta** encendida.
+
+## 3. Al conectarse al carro
+
+Atajos → Automatización → **+** → **CarPlay** → **Se conecta** → **Ejecutar
+inmediatamente**. Acción: **Obtener contenido de URL** → `POST /ubicacion` con el token
+y el cuerpo `{"motivo": "carro"}`. Con eso JARVIS ya no le dice «ya va tarde».

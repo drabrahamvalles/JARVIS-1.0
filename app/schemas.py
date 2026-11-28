@@ -109,6 +109,24 @@ class WhoopRequest(BaseModel):
         return self
 
 
+class UbicacionRequest(BaseModel):
+    """Ubicación que manda un Atajo. motivo «carro»: se conectó al carro (ya salió)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False, strict=True)] | None = None
+    lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False, strict=True)] | None = None
+    motivo: Literal["periodica", "aviso", "carro"] = "periodica"
+
+    @model_validator(mode="after")
+    def paired_coordinates(self) -> Self:
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("Envía lat y lon juntas, o ninguna")
+        if self.lat is None and self.motivo != "carro":
+            raise ValueError("Faltan lat y lon")
+        return self
+
+
 class WhoopResponse(BaseModel):
     listo: bool
     respuesta: str

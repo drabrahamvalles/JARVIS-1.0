@@ -51,7 +51,7 @@ ANTICIPO_INTERNACIONAL = timedelta(hours=3)
 UBICACION_VIEJA = timedelta(hours=12)
 # Si la ubicación nueva está a más de esto de donde estaba en el primer aviso, ya salió.
 YA_SALIO_METROS = 300
-MAX_CONSULTAS_DIA = 40
+MAX_CONSULTAS_DIA = 60
 SIN_CAMINO_ANTES = timedelta(minutes=30)
 _IATA = re.compile(r"\b[A-Z]{3}\b")
 # (aviso, minutos antes de la hora real de salida)
@@ -126,6 +126,35 @@ def _start(event: Evento, zone: ZoneInfo) -> datetime | None:
         return None
 
 
+def still_there(
+    info: dict[str, Any],
+    here: tuple[float, float] | None,
+    location: dict[str, Any] | None,
+    left_at: str | None,
+) -> bool:
+    """«Ya va tarde» solo con pruebas recientes de que sigue donde estaba.
+
+    No basta con no saber: si la última ubicación es de antes del primer aviso, no se
+    sabe si ya salió y no se le regaña. Si se conectó al carro después del primer aviso,
+    ya salió.
+    """
+    origin = info.get("origen")
+    try:
+        # Se comparan fechas reales: la ubicación llega en UTC y los avisos en hora local.
+        first = datetime.fromisoformat(info.get("aviso_15") or info["aviso_hora"])
+        seen = datetime.fromisoformat(location["en"]) if location else None
+        left = datetime.fromisoformat(left_at) if left_at else None
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not origin or here is None or seen is None:
+        return False
+    if left is not None and left >= first:
+        return False
+    if seen < first:
+        return False
+    return distance_m((origin[0], origin[1]), here) <= YA_SALIO_METROS
+
+
 def due_notice(info: dict[str, Any], leave: datetime, now: datetime) -> str | None:
     """El aviso que toca ahora (el más reciente que ya venció y no se ha dicho)."""
     due = None
@@ -180,18 +209,23 @@ class Avisos:
         if departure is not None:
             # Predicción del tráfico para la hora en que va a salir.
             body["departureTime"] = departure.isoformat()
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(8.0, connect=3.0), transport=self._transport
-        ) as client:
-            response = await client.post(
-                ROUTES_URL,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "X-Goog-User-Project": project,
-                    "X-Goog-FieldMask": "routes.duration",
-                },
-                json=body,
-            )
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(8.0, connect=3.0), transport=self._transport
+            ) as client:
+                response = await client.post(
+                    ROUTES_URL,
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "X-Goog-User-Project": project,
+                        "X-Goog-FieldMask": "routes.duration",
+                    },
+                    json=body,
+                )
+        except httpx.HTTPError as exc:
+            # Sin red: se usa el cálculo anterior o el aviso simple.
+            usage_logger.info("routes_api error=%s", type(exc).__name__)
+            return None
         usage_logger.info("routes_api status=%d", response.status_code)
         if response.status_code != 200:
             return None
@@ -230,59 +264,17 @@ class Avisos:
         except Exception:
             places = []
         events = await get_calendar().list_events(now.date(), (now + HORIZONTE).date(), zone_name)
-        spoken = []
+        left_at = state.get("salida_en")
+        spoken: list[str] = []
+        errors: list[Exception] = []
         for event in events:
-            start = _start(event, zone)
-            if start is None or not now <= start <= now + HORIZONTE:
-                continue
-            plan = plan_for(event, start, self.airports)
-            # «Consultorio» o «Cita en el hospital» se traducen a la dirección guardada.
-            saved = resolve_place(places, event.lugar, event.titulo)
-            if saved and not ("vuelo" in event.titulo.casefold() and event.lugar):
-                plan = Plan(plan.llegada, saved, plan.frase)
-            if plan.llegada - now > PRIMER_CALCULO:
-                continue
-            info = tracked.setdefault(f"{event.id}@{event.inicio}", {})
-            minutes = info.get("minutos")
-
-            if plan.destino and here is not None and not info.get("aviso_tarde"):
-                leave = plan.llegada - timedelta(minutes=minutes) if minutes else None
-                checked = info.get("calculado_en")
-                age = now - datetime.fromisoformat(checked) if checked else None
-                watching = leave is not None and leave - now <= VIGILAR_DESDE
-                every = RECALCULAR_CADA if watching else RECALCULAR_LEJOS
-                if (age is None or age >= every) and calls < MAX_CONSULTAS_DIA:
-                    calls += 1
-                    departure = leave if leave is not None and leave > now else None
-                    new = await self.travel_minutes(here, plan.destino, departure)
-                    if new is not None:
-                        minutes = info["minutos"] = new
-                        info["calculado_en"] = now.isoformat()
-
-            if minutes is None:
-                # Sin lugar, sin ubicación o sin ruta: un solo aviso media hora antes.
-                if plan.llegada - now <= SIN_CAMINO_ANTES and not info.get("aviso_hora"):
-                    await self.speak(message_for("aviso_hora", plan))
-                    info["aviso_hora"] = now.isoformat()
-                    spoken.append(event.titulo)
-                continue
-
-            leave = plan.llegada - timedelta(minutes=minutes)
-            notice = due_notice(info, leave, now)
-            if notice is None:
-                continue
-            if notice == "aviso_tarde":
-                # Solo si sigue en el mismo lugar que en el primer aviso.
-                origin = info.get("origen")
-                if origin and here and distance_m((origin[0], origin[1]), here) > YA_SALIO_METROS:
-                    info[notice] = "ya_salio"
-                    continue
-            await self.speak(message_for(notice, plan))
-            for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:
-                info.setdefault(earlier, now.isoformat())
-            if here and "origen" not in info:
-                info["origen"] = list(here)
-            spoken.append(event.titulo)
+            try:
+                calls = await self._handle(
+                    event, zone, now, tracked, places, here, location, left_at, calls, spoken
+                )
+            except Exception as exc:
+                # Un evento que falla no detiene los demás ni borra lo que ya se dijo.
+                errors.append(exc)
 
         cutoff = now - timedelta(days=1)
         kept = {}
@@ -293,8 +285,84 @@ class Avisos:
                 continue
             if when.replace(tzinfo=zone) >= cutoff:
                 kept[key] = value
+        # Se relee la señal de carro: pudo llegar mientras corría esta revisión.
+        latest = await run_in_threadpool(store.read_avisos_salida) or {}
         await run_in_threadpool(
-            store.write_avisos_salida, {"eventos": kept, "consultas": {today: calls}}
+            store.write_avisos_salida,
+            {
+                "eventos": kept,
+                "consultas": {today: calls},
+                "salida_en": latest.get("salida_en") or left_at,
+            },
         )
-        usage_logger.info("avisos_salida eventos=%d hablados=%d", len(events), len(spoken))
+        usage_logger.info(
+            "avisos_salida eventos=%d hablados=%d errores=%d", len(events), len(spoken), len(errors)
+        )
+        if errors:
+            # Lo dicho ya quedó guardado; el error se reporta para la salud de la conexión.
+            raise errors[0]
         return {"hablados": spoken}
+
+    async def _handle(
+        self,
+        event: Evento,
+        zone: ZoneInfo,
+        now: datetime,
+        tracked: dict[str, dict[str, Any]],
+        places: list[dict[str, Any]],
+        here: tuple[float, float] | None,
+        location: dict[str, Any] | None,
+        left_at: str | None,
+        calls: int,
+        spoken: list[str],
+    ) -> int:
+        """Revisa un evento y dice el aviso que toque. Devuelve las consultas de ruta usadas."""
+        start = _start(event, zone)
+        if start is None or not now <= start <= now + HORIZONTE:
+            return calls
+        plan = plan_for(event, start, self.airports)
+        # «Consultorio» o «Cita en el hospital» se traducen al lugar guardado.
+        saved = resolve_place(places, event.lugar, event.titulo)
+        if saved and not ("vuelo" in event.titulo.casefold() and event.lugar):
+            plan = Plan(plan.llegada, saved, plan.frase)
+        if plan.llegada - now > PRIMER_CALCULO:
+            return calls
+        info = tracked.setdefault(f"{event.id}@{event.inicio}", {})
+        minutes = info.get("minutos")
+
+        if plan.destino and here is not None and not info.get("aviso_tarde"):
+            leave = plan.llegada - timedelta(minutes=minutes) if minutes else None
+            checked = info.get("calculado_en")
+            age = now - datetime.fromisoformat(checked) if checked else None
+            watching = leave is not None and leave - now <= VIGILAR_DESDE
+            every = RECALCULAR_CADA if watching else RECALCULAR_LEJOS
+            if (age is None or age >= every) and calls < MAX_CONSULTAS_DIA:
+                calls += 1
+                departure = leave if leave is not None and leave > now else None
+                new = await self.travel_minutes(here, plan.destino, departure)
+                if new is not None:
+                    minutes = info["minutos"] = new
+                    info["calculado_en"] = now.isoformat()
+
+        if minutes is None:
+            # Sin lugar, sin ubicación o sin ruta: un solo aviso media hora antes.
+            if plan.llegada - now <= SIN_CAMINO_ANTES and not info.get("aviso_hora"):
+                await self.speak(message_for("aviso_hora", plan))
+                info["aviso_hora"] = now.isoformat()
+                spoken.append(event.titulo)
+            return calls
+
+        leave = plan.llegada - timedelta(minutes=minutes)
+        notice = due_notice(info, leave, now)
+        if notice is None:
+            return calls
+        if notice == "aviso_tarde" and not still_there(info, here, location, left_at):
+            info[notice] = "sin_aviso"
+            return calls
+        await self.speak(message_for(notice, plan))
+        for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:
+            info.setdefault(earlier, now.isoformat())
+        if here and "origen" not in info:
+            info["origen"] = list(here)
+        spoken.append(event.titulo)
+        return calls

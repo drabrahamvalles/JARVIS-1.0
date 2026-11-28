@@ -204,3 +204,88 @@ def test_location_is_remembered_and_endpoint_needs_token(client):
     client.post("/ask", json={"texto": "hola", "lat": 25.65, "lon": -100.4}, headers=AUTH)
     saved = client.app.state.resolver.store.read_ubicacion()
     assert (saved["lat"], saved["lon"]) == (25.65, -100.4)
+
+
+async def test_failure_on_one_event_does_not_repeat_the_other(world):
+    from app.gmail import GmailError
+
+    store, fake_gmail, build = world
+    calendario.set_calendar(
+        FakeCalendar(
+            [
+                Evento("0:a", "Cita", "2026-11-28 12:00", "2026-11-28 13:00", False, None, 0),
+                Evento("0:b", "Junta", "2026-11-28 12:00", "2026-11-28 13:00", False, None, 0),
+            ]
+        )
+    )
+    service, _ = build([30])
+    sent = []
+
+    async def flaky(text):
+        if "junta" in text and not sent:
+            sent.append("fallo")
+            raise GmailError("HTTP 500")
+        fake_gmail.sent.append((["dr@example.com"], "Aviso de JARVIS", text))
+
+    service.speak = flaky
+    Clock.current = at(11, 35)
+    place(store, HOME, Clock.current)
+    with pytest.raises(GmailError):
+        await service.run(store, "America/Monterrey")
+    assert [body for _, _, body in fake_gmail.sent] == ["Doctor, ya es hora de salir para su cita."]
+    # Siguiente corrida: la cita ya se dijo (no se repite) y la junta sí sale.
+    Clock.current = at(11, 45)
+    await service.run(store, "America/Monterrey")
+    assert [body for _, _, body in fake_gmail.sent] == [
+        "Doctor, ya es hora de salir para su cita.",
+        "Doctor, ya es hora de salir para su junta.",
+    ]
+
+
+async def test_no_late_alert_without_recent_location(world):
+    store, fake_gmail, build = world
+    service, _ = build([30])
+    await tick(service, store, at(11, 10))
+    await tick(service, store, at(11, 25))
+    # La última ubicación es de antes del primer aviso: no se sabe si ya salió.
+    Clock.current = at(11, 30)
+    place(store, HOME, at(11, 0))
+    await service.run(store, "America/Monterrey")
+    assert len(fake_gmail.sent) == 2
+
+
+async def test_no_late_alert_after_connecting_to_the_car(world, client):
+    from app.main import mark_departure
+
+    store, fake_gmail, build = world
+    service, _ = build([30])
+    await tick(service, store, at(11, 10))
+    await tick(service, store, at(11, 25))
+    mark_departure(store)  # Se conectó al carro (la hora real es «ahora» en UTC).
+    state = store.read_avisos_salida()
+    state["salida_en"] = at(11, 27).astimezone(ZoneInfo("UTC")).isoformat()
+    store.write_avisos_salida({k: v for k, v in state.items() if k != "usuario_id"})
+    await tick(service, store, at(11, 30))
+    assert len(fake_gmail.sent) == 2
+
+
+async def test_location_saved_in_utc_still_counts_as_recent(world):
+    store, fake_gmail, build = world
+    service, _ = build([30])
+    await tick(service, store, at(11, 10))
+    await tick(service, store, at(11, 25))
+    Clock.current = at(11, 30)
+    # El iPhone la guardó en UTC (17:29 UTC = 11:29 en Monterrey), después del primer aviso.
+    store.write_ubicacion(
+        {"lat": HOME[0], "lon": HOME[1], "en": at(11, 29).astimezone(ZoneInfo("UTC")).isoformat()}
+    )
+    await service.run(store, "America/Monterrey")
+    assert fake_gmail.sent[-1][2] == "Doctor, ya va tarde: salga ya para su cita."
+
+
+def test_car_signal_endpoint(client):
+    from tests.conftest import AUTH
+
+    assert client.post("/ubicacion", json={"motivo": "carro"}, headers=AUTH).json() == {"ok": True}
+    assert "salida_en" in client.app.state.resolver.store.read_avisos_salida()
+    assert client.post("/ubicacion", json={"motivo": "periodica"}, headers=AUTH).status_code == 422

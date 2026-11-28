@@ -29,6 +29,7 @@ from app.schemas import (
     BriefingResponse,
     CapturaRequest,
     CapturaResponse,
+    UbicacionRequest,
     WhoopRequest,
     WhoopResponse,
 )
@@ -61,6 +62,12 @@ def append_location_log(store, location: dict) -> None:
             return
     points.append({k: location[k] for k in ("lat", "lon", "en")})
     store.write_ubicaciones({"puntos": points[-1000:]})
+
+
+def mark_departure(store) -> None:
+    """Se conectó al carro: los avisos ya no le dicen «ya va tarde»."""
+    state = store.read_avisos_salida() or {}
+    store.write_avisos_salida({**state, "salida_en": datetime.now(UTC).isoformat()})
 
 
 async def remember_location(context) -> None:
@@ -320,19 +327,23 @@ def create_app(
             APITimeoutError,
             RateLimitError,
             RuntimeError,
+            httpx.HTTPError,
         ) as exc:
             logger.warning("whatsapp_failed kind=%s", type(exc).__name__)
             raise HTTPException(502, "No fue posible revisar WhatsApp") from None
 
     @application.post("/ubicacion", dependencies=[Depends(require_token)])
-    async def ubicacion(payload: WhoopRequest, request: Request) -> dict:
-        """El Atajo automático manda aquí la ubicación cada 2 horas para aprender lugares."""
-        if payload.lat is None or payload.lon is None:
-            raise HTTPException(422, "Faltan lat y lon")
+    async def ubicacion(payload: UbicacionRequest, request: Request) -> dict:
+        """Los Atajos mandan aquí la ubicación: cada pocas horas (aprender lugares), al leer
+        un aviso (para saber si ya salió) y al conectarse al carro (ya salió)."""
+        coordinates = WhoopRequest(lat=payload.lat, lon=payload.lon)
         context = await run_in_threadpool(
-            request.app.state.resolver.resolve, payload, request.app.state.config
+            request.app.state.resolver.resolve, coordinates, request.app.state.config
         )
-        await remember_location(context)
+        if payload.lat is not None:
+            await remember_location(context)
+        if payload.motivo == "carro" and context.store is not None:
+            await run_in_threadpool(mark_departure, context.store)
         return {"ok": True}
 
     @application.post("/tareas/avisos", dependencies=[Depends(require_token)])

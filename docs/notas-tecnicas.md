@@ -428,11 +428,18 @@ dirección, así no dependen de que la dirección esté completa.
 3. **Tres avisos** sobre la hora real de salida (llegada − camino):
    - 20 min antes: «Doctor, le recomiendo salir en 15 minutos…» (5 de colchón).
    - 5 min antes: «Doctor, ya es hora de salir…».
-   - A la hora real, solo si sigue a menos de 300 m de donde estaba en el primer
-     aviso: «Doctor, ya se tiene que ir, ya va tarde…».
+   - A la hora real, «Doctor, ya va tarde: salga ya…», solo con pruebas recientes
+     de que sigue ahí: una ubicación recibida después del primer aviso, a menos de
+     300 m de donde estaba, y sin señal de carro. El Atajo de voz manda la ubicación
+     cada vez que lee un aviso (`POST /ubicacion`, motivo `aviso`); al conectarse a
+     CarPlay manda motivo `carro` y JARVIS da por hecho que ya salió. Sin pruebas no
+     se le regaña.
    Si el servidor empieza tarde, dice solo el aviso que toca. Si el tráfico
    empeora, la hora de salida se adelanta y los avisos también.
 4. Sin lugar, sin ubicación o sin ruta: un solo aviso media hora antes.
+5. Cada evento se revisa por separado: si uno falla (red, Gmail), los demás siguen y
+   lo que ya se dijo queda guardado, así nunca se repite un aviso. Si la Routes API no
+   responde, se usa el cálculo anterior. Máximo 60 consultas de ruta al día.
 
 **Cómo habla.** El iPhone no deja que un servidor lo haga hablar. Cada aviso es
 un correo de JARVIS a la misma cuenta de Gmail (`own_address` lee el perfil) con
@@ -467,9 +474,11 @@ Atajo llama `POST /whoop` cada 30 segundos (máximo 5 minutos) hasta que
 `listo` sea verdadero. La herramienta `consultar_whoop` responde «¿cómo dormí?».
 
 WHOOP rota el refresh token en cada uso: el anterior deja de servir. El nuevo se
-guarda en Firestore (`usuarios/{id}/estado/whoop_token`) junto con una huella
+guarda en memoria (el proceso siempre usa el más reciente) y en Firestore (`usuarios/{id}/estado/whoop_token`) junto con una huella
 del token del secreto; si el secreto cambia porque se volvió a autorizar, se usa
-el del secreto. Solo hay una instancia de Cloud Run y un candado en memoria, así
+el del secreto. Si Firestore no responde al leerlo, no se cae al token del secreto
+(ya se usó y reusarlo puede hacer que WHOOP revoque el permiso): se reporta el error
+y se intenta en la siguiente consulta. Solo hay una instancia de Cloud Run y un candado en memoria, así
 que no hay dos refrescos al mismo tiempo.
 
 ## Salud de las conexiones
