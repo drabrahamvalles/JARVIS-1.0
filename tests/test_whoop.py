@@ -218,3 +218,30 @@ def test_whoop_endpoint_for_the_shortcut(client, monkeypatch):
         "listo": True,
         "respuesta": "Verde.",
     }
+
+
+async def test_storage_failure_never_reuses_the_secret_token(tmp_path):
+    store = LocalStore("principal", tmp_path / "estado.json")
+    fake = FakeWhoop()
+    client = client_for(fake)
+    await client.summary(ZONE, store)
+    assert fake.refreshes == ["refresh-inicial"]
+
+    class BrokenStore:
+        def read_whoop_token(self):
+            raise OSError("firestore caído")
+
+        def write_whoop_token(self, token):
+            raise OSError("firestore caído")
+
+    # Un proceso nuevo que no puede leer Firestore no prueba el token viejo del secreto.
+    with pytest.raises(whoop.WhoopError):
+        await client_for(fake).summary(ZONE, BrokenStore())
+    assert fake.refreshes == ["refresh-inicial"]
+
+    # El mismo proceso sigue con el token de memoria aunque Firestore falle al guardar.
+    client._expires = 0
+    await client.summary(ZONE, BrokenStore())
+    client._expires = 0
+    await client.summary(ZONE, BrokenStore())
+    assert fake.refreshes == ["refresh-inicial", "refresh-1", "refresh-2"]

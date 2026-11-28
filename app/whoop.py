@@ -224,19 +224,25 @@ class Whoop:
         self._transport = transport
         self._token: str | None = None
         self._expires = 0.0
+        self._latest_refresh: str | None = None
         self._lock = asyncio.Lock()
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0), transport=self._transport)
 
     async def _current_refresh_token(self, store: Store | None) -> str:
+        # El más reciente de este proceso manda: es el único que WHOOP todavía acepta.
+        if self._latest_refresh is not None:
+            return self._latest_refresh
         if store is None:
             return self._credentials.refresh_token
         try:
             saved = await run_in_threadpool(store.read_whoop_token)
         except Exception as exc:
+            # Nunca caer al token del secreto si no se pudo leer el guardado: ese ya se usó y
+            # reusarlo puede hacer que WHOOP revoque el permiso completo.
             logger.warning("storage_failed operation=whoop_token_read kind=%s", type(exc).__name__)
-            saved = None
+            raise WhoopError("No pude leer el token guardado") from exc
         if saved and saved.get("origen") == self._credentials.origen:
             return str(saved["refresh_token"])
         return self._credentials.refresh_token
@@ -263,6 +269,8 @@ class Whoop:
                 raise WhoopError(f"token HTTP {response.status_code}")
             data = response.json()
             new_refresh = data.get("refresh_token")
+            if new_refresh:
+                self._latest_refresh = new_refresh
             if new_refresh and store is not None:
                 try:
                     await run_in_threadpool(
