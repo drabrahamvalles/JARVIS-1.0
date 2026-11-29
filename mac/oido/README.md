@@ -5,6 +5,13 @@ lo que se dijo después («Jarvis, ¿qué tengo mañana?»), espera 1.5 s de sil
 a `POST /ask` y lee la respuesta en voz alta. No hace sonido de confirmación. Mientras
 habla no escucha.
 
+## Conversación natural
+
+- **Solo «Jarvis»:** contesta algo corto («¿Sí, señor?», «Dígame, doctor») y durante 8
+  segundos lo que diga cuenta como pregunta, sin repetir «Jarvis».
+- **«¿Estás ahí?», «¿estás despierto?», «¿me escuchas?»:** contesta al instante, sin ir al
+  servidor («Sí, señor, aquí estoy», «Para usted, siempre, doctor»…).
+
 ## También
 
 - **Abrir cosas, ya o a una hora:** «Jarvis, abre YouTube» lo abre en cuanto JARVIS

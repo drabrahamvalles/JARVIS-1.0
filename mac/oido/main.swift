@@ -42,8 +42,29 @@ let configURL = home.appendingPathComponent(".jarvis/oido.json")
 // Formas en que el reconocimiento en español puede escribir «Jarvis».
 let wakeWords: Set<String> = ["jarvis", "yarvis", "jarbis", "yarbis", "harvis", "charvis"]
 let maxCommandLength = 2000
-// Si dice solo «Jarvis» y se queda pensando, se le dan unos segundos más.
-let waitAfterBareWake: TimeInterval = 5
+// Si dice solo «Jarvis» y se calla, contesta «¿Sí, señor?» y escucha lo que siga (sin que
+// repita «Jarvis») durante unos segundos.
+let waitAfterBareWake: TimeInterval = 2
+let followUpWithin: TimeInterval = 8
+let bareReplies = ["¿Sí, señor?", "Dígame, doctor.", "¿Sí, Dr. Valles?", "Aquí estoy.", "A sus órdenes."]
+// «¿Estás ahí?», «¿estás despierto?»: se contesta al instante, sin ir al servidor.
+let presenceReplies = [
+    "Sí, señor, aquí estoy.",
+    "Para usted, siempre, doctor.",
+    "Despierto y a sus órdenes, Dr. Valles.",
+    "Aquí sigo, señor. Dígame.",
+    "Nunca me voy muy lejos, doctor.",
+    "Siempre, Dr. Valles.",
+    "Presente, señor. Con los oídos bien abiertos.",
+    "Aquí, doctor. ¿Qué se le ofrece?",
+]
+let presenceCore: Set<String> = [
+    "estas", "despierto", "despierta", "escuchas", "oyes", "sigues", "andas", "ahi",
+]
+let presenceWords: Set<String> = presenceCore.union([
+    "esta", "aqui", "alli", "me", "hola", "oye", "hey", "jarvis", "ya", "tu", "si", "por",
+    "todavia", "aun", "sigue",
+])
 // Cada cuánto se reinicia el reconocimiento si no se ha dicho «Jarvis» (las tareas largas
 // de Apple se cortan solas y el texto acumulado crece).
 let restartEvery: TimeInterval = 50
@@ -103,6 +124,15 @@ func command(after transcript: String) -> String? {
         rest = rest.dropFirst()
     }
     return String(rest)
+}
+
+/// ¿Solo quiere saber si JARVIS está ahí? («¿Estás ahí?», «¿me escuchas?»)
+func isPresenceCheck(_ text: String) -> Bool {
+    let words = text.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
+        .filter { !$0.isEmpty }
+    guard !words.isEmpty, words.count <= 6 else { return false }
+    return words.allSatisfy { presenceWords.contains($0) }
+        && words.contains(where: { presenceCore.contains($0) })
 }
 
 /// ¿Contestó que sí escuchó el recado? «Sí», «ya lo escuché», «ok, gracias».
@@ -195,7 +225,15 @@ func selfTest() -> Never {
         failures += 1
         print("FALLA: confirmación «\(input)»")
     }
-    let total = cases.count + 1 + answers.count
+    let presence: [(String, Bool)] = [
+        ("¿Estás ahí?", true), ("estás despierto", true), ("¿me escuchas?", true),
+        ("¿estás libre mañana?", false), ("qué hora es", false),
+    ]
+    for (input, expected) in presence where isPresenceCheck(input) != expected {
+        failures += 1
+        print("FALLA: presencia «\(input)»")
+    }
+    let total = cases.count + 1 + answers.count + presence.count
     print(failures == 0 ? "Autoprueba OK (\(total) casos)" : "\(failures) fallas")
     exit(failures == 0 ? 0 : 1)
 }
@@ -282,6 +320,8 @@ final class Oido {
     var nextRecadosCheck = Date()
     var confirmIds: [String] = []
     var confirmUntil: Date?
+    // Después de «¿Sí, señor?» lo que diga cuenta como pregunta aunque no diga «Jarvis».
+    var followUpUntil: Date?
 
     init(config: Config, token: String, recognizer: SFSpeechRecognizer) {
         self.config = config
@@ -402,7 +442,16 @@ final class Oido {
                 confirmIds = []
             }
         }
-        if let result, let heard = command(after: result.bestTranscription.formattedString) {
+        var heard: String?
+        if let result {
+            let said = result.bestTranscription.formattedString
+            heard = command(after: said)
+            if heard == nil, let until = followUpUntil, Date() <= until {
+                let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { heard = text }
+            }
+        }
+        if let heard {
             pending = heard
             silenceTimer?.invalidate()
             let wait = heard.isEmpty ? waitAfterBareWake : (config.silencio ?? 1.5)
@@ -423,8 +472,25 @@ final class Oido {
         let text = String((pending ?? "").prefix(maxCommandLength))
         endTask()
         pending = nil
+        followUpUntil = nil
         guard !text.isEmpty else {
-            listen()
+            // Solo dijo «Jarvis»: contesta y escucha lo que siga sin repetir su nombre.
+            busy = true
+            say(bareReplies.randomElement() ?? "¿Sí, señor?") { [weak self] in
+                guard let self else { return }
+                self.busy = false
+                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                self.listen()
+            }
+            return
+        }
+        if isPresenceCheck(text) {
+            busy = true
+            log("presencia")
+            say(presenceReplies.randomElement() ?? "Aquí estoy, señor.") { [weak self] in
+                self?.busy = false
+                self?.listen()
+            }
             return
         }
         busy = true
