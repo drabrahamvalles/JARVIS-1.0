@@ -1,6 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from app import trato
 from app.context import ToolContext, active_timezone
 from app.registry import tool
 
@@ -40,4 +41,4 @@ def format_local_time(context: ToolContext, home_zone: str, *, include_zone: boo
             location = f" en la zona horaria de {city.replace('_', ' ')}"
         else:
             location = f" en la zona horaria {zone}"
-    return f"{opening} {hour}:{time.minute:02d} de la {period}{location}, Dr. Valles."
+    return f"{opening} {hour}:{time.minute:02d} de la {period}{location}, {trato.forma()}."

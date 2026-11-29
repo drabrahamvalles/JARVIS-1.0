@@ -38,6 +38,7 @@ def test_builtin_discovery_and_strict_schema():
         "no_interrumpir",
         "recado_escuchado",
         "preparar_en_mac",
+        "guardar_cuenta_google",
     }
     for schema in schemas:
         assert schema["strict"] is True

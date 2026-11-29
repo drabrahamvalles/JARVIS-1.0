@@ -91,11 +91,11 @@ def test_brain_instructions_include_the_profile(tmp_path):
         expediente=for_instructions(read_all(store)),
     )
     text = brain._instructions(context, SimpleNamespace(reason="normal"))
-    assert "Expediente del Dr. Valles" in text and "Su abuela se llama Rosa" in text
+    assert "Expediente del doctor" in text and "Su abuela se llama Rosa" in text
     plain = brain._instructions(
         ToolContext("America/Monterrey", "coordenadas", "Monterrey"), SimpleNamespace(reason="x")
     )
-    assert "Expediente del Dr. Valles" not in plain
+    assert "Expediente del doctor" not in plain
 
 
 def test_alert_uses_saved_place(tmp_path):

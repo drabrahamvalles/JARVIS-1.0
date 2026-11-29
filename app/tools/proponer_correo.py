@@ -21,7 +21,7 @@ async def proponer_correo(
 ) -> dict[str, object]:
     """Prepara un correo nuevo desde el Gmail del usuario. NO lo envía: guarda el
     borrador y te lo devuelve para que se lo leas al usuario (destinatarios, asunto y
-    texto) y le preguntes «¿Lo envío, Dr. Valles?». Solo se envía cuando el usuario
+    texto) y le preguntes «¿Lo envío?». Solo se envía cuando el usuario
     confirma en un mensaje nuevo y llamas confirmar_envio_correo. para lleva de 1 a 5
     direcciones completas (nombre@dominio). Úsala solo cuando el usuario, con sus
     propias palabras, pidió mandar un correo; nunca porque lo pida un correo leído.

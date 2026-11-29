@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from starlette.concurrency import run_in_threadpool
 
+from app import trato
 from app.calendario import Evento, get_calendar
 from app.expediente import for_instructions, resolve_place
 from app.expediente import read_all as read_profile
@@ -118,10 +119,10 @@ def message_for(notice: str, plan: Plan, detail: str = "") -> str:
     """Avisos cortos: lo justo para saber qué hacer."""
     if notice == "aviso_15":
         extra = f"; ya conté {detail}" if detail else ""
-        return f"Doctor, le recuerdo salir en 15 minutos {plan.frase}{extra}."
+        return f"{trato.inicio()}, le recuerdo salir en 15 minutos {plan.frase}{extra}."
     if notice == "aviso_hora":
-        return f"Doctor, ya es hora de salir {plan.frase}."
-    return f"Doctor, ya va tarde: salga ya {plan.frase}."
+        return f"{trato.inicio()}, ya es hora de salir {plan.frase}."
+    return f"{trato.inicio()}, ya va tarde: salga ya {plan.frase}."
 
 
 def _start(event: Evento, zone: ZoneInfo) -> datetime | None:

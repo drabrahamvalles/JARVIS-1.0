@@ -15,8 +15,10 @@ import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
+from app import trato
 from app.storage import Store
 
 MAX_TAREAS = 20
@@ -48,6 +50,48 @@ def browser_name(value: str | None) -> str | None:
     return _ALIAS_NAVEGADOR.get(" ".join(value.split()).casefold())
 
 
+TIPOS_CUENTA = ("personal", "trabajo")
+_CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def read_accounts(store: Store) -> dict[str, str]:
+    data = (store.read_estado("cuentas") or {}).get("google") or {}
+    return {kind: str(data[kind]) for kind in TIPOS_CUENTA if data.get(kind)}
+
+
+def save_account(store: Store, kind: str, email: str) -> str | None:
+    """Guarda su cuenta de Google personal o de trabajo; None si el correo no es válido."""
+    text = email.strip().lower()
+    if kind not in TIPOS_CUENTA or _CORREO.fullmatch(text) is None:
+        return None
+    accounts = read_accounts(store)
+    accounts[kind] = text
+    store.write_estado("cuentas", {"google": accounts})
+    return text
+
+
+def with_account(url: str, email: str) -> str:
+    """Abre un servicio de Google con esa cuenta (authuser); otros sitios quedan igual."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if host != "google.com" and not host.endswith(".google.com"):
+        return url
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "authuser"]
+    query.append(("authuser", email))
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def home_if_self_search(url: str) -> str:
+    """«Abre YouTube» no es buscar «youtube» dentro de YouTube."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    if host == "youtube.com" and parts.path.rstrip("/") == "/results":
+        term = dict(parse_qsl(parts.query)).get("search_query", "")
+        if " ".join(term.split()).casefold() in ("", "youtube", "you tube"):
+            return "https://www.youtube.com"
+    return url
+
+
 def clean_pages(values: list[str]) -> list[str] | None:
     pages = []
     for value in values:
@@ -56,6 +100,7 @@ def clean_pages(values: list[str]) -> list[str] | None:
             continue
         if len(text) > MAX_URL or _URL.fullmatch(text) is None:
             return None
+        text = home_if_self_search(text)
         if text not in pages:
             pages.append(text)
     return pages[:MAX_PAGINAS]
@@ -122,7 +167,7 @@ def due(store: Store, zone_name: str) -> list[dict[str, Any]]:
             "navegador": item.get("navegador") or "Safari",
             "texto": ""
             if item.get("inmediata")
-            else f"Doctor, ya le dejé listo lo de las "
+            else f"{trato.inicio()}, ya le dejé listo lo de las "
             f"{datetime.fromisoformat(item['hora']).astimezone(zone).strftime('%H:%M')}.",
         }
         for item in ready

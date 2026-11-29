@@ -211,7 +211,7 @@ def test_ask_reports_failed_explicit_zone_write(degraded_app, caplog, name, argu
         result = client.post("/ask", headers=AUTH, json={"texto": question})
 
     assert result.status_code == 200
-    assert result.json() == {"respuesta": "No pude guardarlo, Dr. Valles."}
+    assert result.json() == {"respuesta": "No pude guardarlo, doctor."}
     assert create.await_count == 1
     assert "operation=timezone_write kind=OSError" in caplog.text
     assert "private-storage-error" not in caplog.text

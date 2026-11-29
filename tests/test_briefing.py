@@ -119,7 +119,7 @@ async def test_monday_with_rain_includes_city_week_and_umbrella(config, monkeypa
         rain=[70, 20, 65, 10, 10, 55, 15, 5],
     )
     monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=weather))
-    result_text = "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre. En Mazatlán habrá lluvia."
+    result_text = "Buenos días, doctor. Hoy es lunes 2 de noviembre. En Mazatlán habrá lluvia."
     briefing, create = service(config, result_text)
     request = BriefingRequest(
         fecha_iso="2026-11-02T07:00:00-07:00",
@@ -143,7 +143,7 @@ async def test_monday_with_rain_includes_city_week_and_umbrella(config, monkeypa
     assert await briefing.create(request, context) == result_text
 
     data = trusted_data(create)
-    assert data["saludo_exacto"] == "Buenos días, Dr. Valles"
+    assert data["saludo_exacto"] == "Buenos días, doctor"
     assert data["fecha_hablada_exacta"] == "hoy es lunes 2 de noviembre"
     assert data["ciudad"] == "Mazatlán"
     assert data["clima_hoy"]["minima_c"] == 19
@@ -183,7 +183,7 @@ async def test_tuesday_without_pending_items(config, monkeypatch):
         "app.briefing.obtener_clima",
         AsyncMock(return_value=forecast(date(2026, 11, 3))),
     )
-    result_text = "Buenas tardes, Dr. Valles. Hoy no tiene pendientes."
+    result_text = "Buenas tardes, doctor. Hoy no tiene pendientes."
     briefing, create = service(config, result_text)
     request = BriefingRequest(
         fecha_iso="2026-11-03",
@@ -203,7 +203,7 @@ async def test_tuesday_without_pending_items(config, monkeypatch):
     assert await briefing.create(request, context) == result_text
 
     data = trusted_data(create)
-    assert data["saludo_exacto"] == "Buenas tardes, Dr. Valles"
+    assert data["saludo_exacto"] == "Buenas tardes, doctor"
     assert data["fecha_hablada_exacta"] == "hoy es martes 3 de noviembre"
     assert data["ciudad"] is None
     assert data["panorama_semana"] is None
@@ -222,7 +222,7 @@ async def test_saturday_night_with_weather_and_empty_agenda_is_repaired(config, 
     )
     monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=weather))
     model_text = (
-        "Buenas noches, Dr. Valles. Hoy es sábado 24 de octubre, en Mazatlán. "
+        "Buenas noches, doctor. Hoy es sábado 24 de octubre, en Mazatlán. "
         "La mínima será de 24 grados y la máxima de 34; se recomienda llevar paraguas, "
         "usar ropa ligera y mantenerse hidratado. No pude consultar el pronóstico de hoy."
     )
@@ -246,7 +246,7 @@ async def test_saturday_night_with_weather_and_empty_agenda_is_repaired(config, 
     result = await briefing.create(request, context)
 
     assert result == (
-        "Buenas noches, Dr. Valles. Hoy es sábado 24 de octubre, en Mazatlán. "
+        "Buenas noches, doctor. Hoy es sábado 24 de octubre, en Mazatlán. "
         "La mínima será de 24 grados y la máxima de 34; se recomienda llevar paraguas, "
         "usar ropa ligera y mantenerse hidratado. Hoy no tiene pendientes."
     )
@@ -262,7 +262,7 @@ async def test_two_validation_errors_use_deterministic_fallback(config, monkeypa
     )
     monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=weather))
     model_text = (
-        "Buenas noches, Dr. Valles. Hoy es sábado 24 de octubre, en Mazatlán. "
+        "Buenas noches, doctor. Hoy es sábado 24 de octubre, en Mazatlán. "
         "No hay clima disponible. El pronóstico no está disponible."
     )
     briefing, _ = service(config, model_text)
@@ -286,7 +286,7 @@ async def test_two_validation_errors_use_deterministic_fallback(config, monkeypa
     result = await briefing.create(request, context)
 
     assert result == (
-        "Buenas noches, Dr. Valles. Hoy es sábado 24 de octubre, en Mazatlán. "
+        "Buenas noches, doctor. Hoy es sábado 24 de octubre, en Mazatlán. "
         "La mínima será de 24 grados y la máxima de 34 grados. "
         "Para hoy se recomienda paraguas y ropa ligera e hidratación. "
         "Hoy no tiene pendientes."
@@ -302,7 +302,7 @@ async def test_cold_day_orders_three_events_and_recommends_jacket(config, monkey
         maximums=[18] * 8,
     )
     monkeypatch.setattr("app.briefing.obtener_clima", AsyncMock(return_value=weather))
-    briefing, create = service(config, "Buenas noches, Dr. Valles. Lleve chamarra.")
+    briefing, create = service(config, "Buenas noches, doctor. Lleve chamarra.")
     request = BriefingRequest(
         fecha_iso="2026-11-04",
         lat=25.6866,
@@ -321,7 +321,7 @@ async def test_cold_day_orders_three_events_and_recommends_jacket(config, monkey
     await briefing.create(request, context)
 
     data = trusted_data(create)
-    assert data["saludo_exacto"] == "Buenas noches, Dr. Valles"
+    assert data["saludo_exacto"] == "Buenas noches, doctor"
     assert data["eventos"] == ["08:00 Desayuno", "12:15 Llamada", "17:30 Cena"]
     assert data["recomendaciones_ropa"] == [config.reglas_ropa.texto_chamarra]
     assert data["ciudad"] is None
@@ -331,7 +331,7 @@ async def test_open_meteo_failure_still_generates_briefing(config, monkeypatch, 
     freeze_local_hour(monkeypatch, 7)
     weather = AsyncMock(side_effect=RuntimeError("private-location-and-event"))
     monkeypatch.setattr("app.briefing.obtener_clima", weather)
-    result_text = "Buenos días, Dr. Valles. No hay clima disponible; hoy no tiene pendientes."
+    result_text = "Buenos días, doctor. No hay clima disponible; hoy no tiene pendientes."
     briefing, create = service(config, result_text)
     request = BriefingRequest(
         fecha_iso="2026-11-05",
@@ -348,7 +348,7 @@ async def test_open_meteo_failure_still_generates_briefing(config, monkeypatch, 
     caplog.set_level(logging.WARNING, logger="app.briefing")
 
     assert await briefing.create(request, context) == (
-        "Buenos días, Dr. Valles. No pude consultar el pronóstico de hoy. Hoy no tiene pendientes."
+        "Buenos días, doctor. No pude consultar el pronóstico de hoy. Hoy no tiene pendientes."
     )
 
     data = trusted_data(create)
@@ -368,7 +368,7 @@ async def test_empty_location_uses_monterrey_for_weather_and_spoken_city(config,
         return forecast(date(2026, 11, 6), timezone="America/Monterrey")
 
     monkeypatch.setattr("app.briefing.obtener_clima", weather)
-    briefing, create = service(config, "Buenos días, Dr. Valles. En Monterrey estará templado.")
+    briefing, create = service(config, "Buenos días, doctor. En Monterrey estará templado.")
     request = BriefingRequest(
         fecha_iso="2026-11-06T07:00:00-06:00",
         lat="",
@@ -443,7 +443,7 @@ async def test_monday_reads_the_week_from_calendar_and_tuesday_does_not(config, 
     calendario.set_calendar(FakeCalendar())
     try:
         context = ToolContext("America/Monterrey", "coordenadas", "Monterrey")
-        briefing, create = service(config, "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre.")
+        briefing, create = service(config, "Buenos días, doctor. Hoy es lunes 2 de noviembre.")
         monday = BriefingRequest(fecha_iso="2026-11-02", eventos=[], recordatorios=[])
         await briefing.create(monday, context)
         assert calls == [(date(2026, 11, 3), date(2026, 11, 8), 250)]
@@ -453,7 +453,7 @@ async def test_monday_reads_the_week_from_calendar_and_tuesday_does_not(config, 
         }
         assert "agenda_semana" in create.await_args.kwargs["instructions"]
 
-        briefing, create = service(config, "Buenos días, Dr. Valles. Hoy es martes 3 de noviembre.")
+        briefing, create = service(config, "Buenos días, doctor. Hoy es martes 3 de noviembre.")
         tuesday = BriefingRequest(fecha_iso="2026-11-03", eventos=[], recordatorios=[])
         await briefing.create(tuesday, context)
         assert len(calls) == 1 and trusted_data(create)["agenda_semana"] is None
@@ -475,7 +475,7 @@ async def test_monday_calendar_network_error_keeps_the_briefing(config, monkeypa
 
     calendario.set_calendar(OfflineCalendar())
     try:
-        text = "Buenos días, Dr. Valles. Hoy es lunes 2 de noviembre."
+        text = "Buenos días, doctor. Hoy es lunes 2 de noviembre."
         briefing, create = service(config, text)
         request = BriefingRequest(fecha_iso="2026-11-02", eventos=[], recordatorios=[])
         context = ToolContext("America/Monterrey", "coordenadas", "Monterrey")

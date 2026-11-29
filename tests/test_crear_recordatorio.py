@@ -37,12 +37,12 @@ def test_reminder_rejects_past_invalid_or_empty():
 def test_ask_returns_reminder_fields(client):
     async def fake_ask(payload, context):
         context.acciones.append({"titulo": "revisar los labs", "alerta": "2030-01-01 17:00"})
-        return "Listo, Dr. Valles."
+        return "Listo, doctor."
 
     client.app.state.brain.ask = fake_ask
     body = client.post("/ask", json={"texto": "recuérdame revisar los labs"}, headers=AUTH).json()
     assert body == {
-        "respuesta": "Listo, Dr. Valles.",
+        "respuesta": "Listo, doctor.",
         "recordatorio_titulo": "revisar los labs",
         "recordatorio_alerta": "2030-01-01 17:00",
     }
@@ -50,14 +50,14 @@ def test_ask_returns_reminder_fields(client):
 
 def test_ask_without_reminder_only_returns_the_answer(client):
     body = client.post("/ask", json={"texto": "hola"}, headers=AUTH).json()
-    assert body == {"respuesta": "A su servicio, Dr. Valles."}
+    assert body == {"respuesta": "A su servicio, doctor."}
 
 
 def test_reminder_without_date_omits_alert(client):
     async def fake_ask(payload, context):
         context.acciones.append({"titulo": "comprar café", "alerta": None})
-        return "Listo, Dr. Valles."
+        return "Listo, doctor."
 
     client.app.state.brain.ask = fake_ask
     body = client.post("/ask", json={"texto": "recuérdame comprar café"}, headers=AUTH).json()
-    assert body == {"respuesta": "Listo, Dr. Valles.", "recordatorio_titulo": "comprar café"}
+    assert body == {"respuesta": "Listo, doctor.", "recordatorio_titulo": "comprar café"}

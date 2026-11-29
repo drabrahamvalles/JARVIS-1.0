@@ -12,7 +12,7 @@ async def recordar_dato(categoria: str, texto: str, *, context: ToolContext) -> 
     («mi abuela se llama Rosa»), trabajo, su propia salud, sus cuentas («mi correo
     personal es …») o las direcciones de sitios que usa («Boards and Beyond es …»).
     Llámala sin pedir permiso cuando él lo cuente o diga «recuerda que…», también si lo
-    menciona de pasada dentro de otra petición, y responde «Anotado, Dr. Valles.».
+    menciona de pasada dentro de otra petición, y confirma con una frase breve («Anotado»).
     categoria: rutina, preferencia, persona, trabajo, salud u otro. texto: el dato en
     tercera persona y breve. Nunca guardes datos de pacientes ni contraseñas.
     """

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +15,7 @@ async def preparar_en_mac(
     paginas: list[str],
     apps: list[str],
     navegador: str | None,
+    cuenta_google: Literal["personal", "trabajo"] | None,
     *,
     context: ToolContext,
 ) -> dict[str, object]:
@@ -24,17 +26,17 @@ async def preparar_en_mac(
     hora: «ahora» si no dijo hora; si no, «HH:MM» local (la próxima vez que llegue) o
     «AAAA-MM-DD HH:MM». navegador: null (Safari) salvo que él nombre otro (Chrome,
     Firefox, Arc, Edge, Brave).
-    paginas: direcciones completas https://. Usa primero las que él te enseñó (están en
-    su expediente). Solo pon una dirección de memoria si estás seguro (UWorld →
-    https://www.uworld.com); si no, nunca adivines ni uses otro sitio parecido: usa la
-    búsqueda https://www.google.com/search?q=<nombre> y dile que puede enseñarte la
-    dirección. YouTube: https://www.youtube.com/results?search_query=…. Google (Drive,
-    Gmail, Docs) con la cuenta que él diga: agrega authuser=<correo> (sus cuentas están
-    en el expediente); notas o archivos de Drive por tema:
-    https://drive.google.com/drive/search?q=<palabras>&authuser=<correo>.
-    apps: nombres de apps de la Mac («Anki», «Notas»).
-    Responde «Listo, Doctor. A las … le abro …» nombrando cada cosa y con qué cuenta,
-    para que él pueda corregir.
+    paginas: direcciones completas https://. Para abrir un sitio, su página principal
+    («abre YouTube» → https://www.youtube.com); una búsqueda solo si pide buscar algo
+    (https://www.youtube.com/results?search_query=…). Usa primero las direcciones que él
+    te enseñó (están en su expediente). Solo pon una de memoria si estás seguro (UWorld →
+    https://www.uworld.com); si no, nunca adivines ni uses otro sitio parecido: usa
+    https://www.google.com/search?q=<nombre>. Drive: https://drive.google.com/drive/my-drive;
+    notas o archivos por tema: https://drive.google.com/drive/search?q=<palabras>.
+    cuenta_google: «personal» o «trabajo» si dice con qué cuenta abrir Google (Drive,
+    Gmail, Docs); null si no lo dice. apps: nombres de apps de la Mac («Anki»).
+    Si es para ahora responde solo una frase muy corta y natural («Claro, señor.»,
+    «Enseguida.»); si es para más tarde, algo como «Claro, a las … se lo dejo abierto.».
     """
     if context.store is None:
         return {"ok": False, "mensaje": "No tengo dónde guardarlo ahora."}
@@ -44,6 +46,17 @@ async def preparar_en_mac(
         return {"ok": False, "mensaje": "Una dirección o app no es válida; pide que la aclare."}
     if not pages and not names:
         return {"ok": False, "mensaje": "Falta qué abrir; pregúntale al usuario."}
+    if cuenta_google:
+        account = (await run_in_threadpool(tareas_mac.read_accounts, context.store)).get(
+            cuenta_google
+        )
+        if account is None:
+            return {
+                "ok": False,
+                "mensaje": f"No tengo su cuenta {cuenta_google}; pregúntale cuál es y guárdala "
+                "con guardar_cuenta_google.",
+            }
+        pages = [tareas_mac.with_account(page, account) for page in pages]
     browser = tareas_mac.browser_name(navegador)
     if browser is None:
         return {"ok": False, "mensaje": "No conozco ese navegador; pregúntale cuál."}

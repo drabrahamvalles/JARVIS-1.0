@@ -15,7 +15,7 @@ async def guardar_lugar(
     exacta del iPhone. Así los avisos de salida calculan el tráfico aunque el evento solo
     diga «Consultorio», y JARVIS sabe cuándo está en casa. nombre: corto, como «Casa»,
     «Consultorio», «Hospital» o «Casa de la abuela». Si ya existía, se reemplaza.
-    Responde «Anotado, Dr. Valles.».
+    Confirma con una frase breve («Anotado»).
     """
     if context.store is None:
         return {"ok": False, "mensaje": "No puedo guardar el lugar en este momento."}

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
 
+from app import trato
 from app.brain import TokenUsage, estimate_cost_usd
 from app.calendario import Evento, get_calendar
 from app.context import ToolContext, active_timezone
@@ -77,10 +78,10 @@ class BriefingError(Exception):
 
 def _greeting(hour: int) -> str:
     if hour < 12:
-        return "Buenos días, Dr. Valles"
+        return f"Buenos días, {trato.forma()}"
     if hour < 19:
-        return "Buenas tardes, Dr. Valles"
-    return "Buenas noches, Dr. Valles"
+        return f"Buenas tardes, {trato.forma()}"
+    return f"Buenas noches, {trato.forma()}"
 
 
 def _spoken_date(day: date) -> str:

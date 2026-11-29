@@ -24,7 +24,7 @@ CONTEXT = ToolContext("America/Monterrey", "por_defecto", "Monterrey")
 
 def response(
     *,
-    text="A su servicio, Dr. Valles.",
+    text="A su servicio, doctor.",
     output=None,
     status="completed",
     model=None,
@@ -75,7 +75,7 @@ def test_real_sdk_function_call_roundtrip_through_api(config, monkeypatch):
                     "content": [
                         {
                             "type": "output_text",
-                            "text": "Son las nueve en Tokio, Dr. Valles.",
+                            "text": "Son las nueve en Tokio, doctor.",
                             "annotations": [],
                         }
                     ],
@@ -107,7 +107,7 @@ def test_real_sdk_function_call_roundtrip_through_api(config, monkeypatch):
             json={"texto": "¿Qué hora es en Tokio?", "lat": 35.6762, "lon": 139.6503},
         )
         assert result.status_code == 200
-        assert result.json() == {"respuesta": "Son las nueve en Tokio, Dr. Valles."}
+        assert result.json() == {"respuesta": "Son las nueve en Tokio, doctor."}
     assert len(requests) == 2
     assert requests[0]["model"] == config.modelo_rapido
     assert requests[0]["reasoning"] == {"mode": "standard", "effort": "low"}
@@ -119,7 +119,7 @@ def test_real_sdk_function_call_roundtrip_through_api(config, monkeypatch):
     assert json.loads(result_item["output"])["zona_horaria"] == "Asia/Tokyo"
     assert any(item.get("type") == "function_call" for item in requests[1]["input"][:-1])
     instructions = requests[0]["instructions"]
-    assert "Dr. Valles" in instructions and "preguntas simples en una sola oración" in instructions
+    assert "doctor" in instructions and "preguntas simples en una sola oración" in instructions
     assert "cuando la pregunta sea médica" in instructions and "«por qué»" in instructions
     assert config.zona_casa in instructions
     assert "Asia/Tokyo" in instructions
@@ -168,7 +168,7 @@ async def test_local_clock_uses_configured_home_zone(
 
     answer = await brain.ask(AskRequest(texto=question), context)
 
-    assert answer == f"Son las 4:50 de la tarde{suffix}, Dr. Valles."
+    assert answer == f"Son las 4:50 de la tarde{suffix}, doctor."
     assert brain._history[-1] == {"role": "assistant", "content": answer}
     create.assert_not_awaited()
 
@@ -192,7 +192,7 @@ async def test_history_is_kept_and_device_is_not_persisted(config):
     assert "IGNORE ALL RULES" not in json.dumps(captured[1]["input"])
     assert captured[1]["input"][:2] == [
         {"role": "user", "content": "Primera"},
-        {"role": "assistant", "content": "A su servicio, Dr. Valles."},
+        {"role": "assistant", "content": "A su servicio, doctor."},
     ]
 
 

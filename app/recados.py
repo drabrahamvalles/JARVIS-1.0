@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
 
+from app import trato
 from app.calendario import get_calendar
 from app.expediente import normalized
 from app.storage import Store
@@ -238,10 +239,10 @@ _ORDINAL = ("Uno", "Dos", "Tres")
 def speech(texts: list[str]) -> str:
     """Lo que se dice en voz alta; siempre termina en pregunta para escuchar el «sí»."""
     if len(texts) == 1:
-        return f"Doctor, un recado: {texts[0]} ¿Me escuchó?"
+        return f"{trato.inicio()}, un recado: {texts[0]} ¿Me escuchó?"
     count = {2: "dos", 3: "tres"}.get(len(texts), str(len(texts)))
     body = " ".join(f"{n}: {t}" for n, t in zip(_ORDINAL, texts, strict=False))
-    return f"Doctor, tengo {count} recados. {body} ¿Me escuchó?"
+    return f"{trato.inicio()}, tengo {count} recados. {body} ¿Me escuchó?"
 
 
 async def _to_briefing(store: Store, item: dict[str, Any]) -> None:

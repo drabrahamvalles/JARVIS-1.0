@@ -99,7 +99,7 @@ def test_missing_openai_key_is_explicit(config):
 def test_ask_contract_and_default_timezone(client):
     response = client.post("/ask", json={"texto": "Hola"}, headers=AUTH)
     assert response.status_code == 200
-    assert response.json() == {"respuesta": "A su servicio, Dr. Valles."}
+    assert response.json() == {"respuesta": "A su servicio, doctor."}
     payload, context = client.app.state.brain.ask.await_args.args
     assert payload.texto == "Hola"
     assert context.zona_horaria == "America/Monterrey"
@@ -130,7 +130,7 @@ def test_briefing_accepts_both_iso_date_formats(client, fecha_iso, expected):
         "/briefing", json={**BRIEFING_PAYLOAD, "fecha_iso": fecha_iso}, headers=AUTH
     )
     assert response.status_code == 200
-    assert response.json() == {"respuesta": "Buenos días, Dr. Valles. Hoy no tiene pendientes."}
+    assert response.json() == {"respuesta": "Buenos días, doctor. Hoy no tiene pendientes."}
     payload, context = client.app.state.briefing.create.await_args.args
     assert payload.fecha_iso == expected
     assert payload.ciudad == "Mazatlán"

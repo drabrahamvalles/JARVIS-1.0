@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import trato
 from app.brain import TokenUsage, estimate_cost_usd
 from app.context import ToolContext, active_timezone
 from app.schemas import CapturaRequest, CapturaResponse
@@ -162,11 +163,11 @@ def _combine(day: date, hour: str) -> datetime:
 
 def _none_response(reason: MissingReason) -> CapturaResponse:
     messages = {
-        "titulo": "No encontré un título, Dr. Valles.",
-        "fecha_evento": "No encontré la fecha, Dr. Valles.",
-        "hora_evento": "No encontré la hora, Dr. Valles.",
-        "contenido_claro": "No encontré nada que agregar, Dr. Valles.",
-        "ninguno": "No encontré nada que agregar, Dr. Valles.",
+        "titulo": f"No encontré un título, {trato.forma()}.",
+        "fecha_evento": f"No encontré la fecha, {trato.forma()}.",
+        "hora_evento": f"No encontré la hora, {trato.forma()}.",
+        "contenido_claro": f"No encontré nada que agregar, {trato.forma()}.",
+        "ninguno": f"No encontré nada que agregar, {trato.forma()}.",
     }
     return CapturaResponse(
         tipo="ninguno",
@@ -288,7 +289,7 @@ def _flight_error_response() -> CapturaResponse:
         fin=None,
         lugar=None,
         notas=None,
-        respuesta="No pude leer bien el vuelo, Dr. Valles.",
+        respuesta=f"No pude leer bien el vuelo, {trato.forma()}.",
     )
 
 
@@ -547,7 +548,7 @@ def _build_flight_response(
         fin=end.strftime("%Y-%m-%d %H:%M"),
         lugar=_clean(extraction.lugar),
         notas=notes,
-        respuesta="Listo, Dr. Valles.",
+        respuesta=f"Listo, {trato.forma()}.",
     )
 
 
@@ -586,7 +587,7 @@ def build_capture_response(
                 fin=None,
                 lugar=place,
                 notas=notes,
-                respuesta="Listo, Dr. Valles.",
+                respuesta=f"Listo, {trato.forma()}.",
             )
         start = _combine(start_date, start_hour or config.hora_recordatorio_por_defecto)
         return CapturaResponse(
@@ -596,7 +597,7 @@ def build_capture_response(
             fin=None,
             lugar=place,
             notas=notes,
-            respuesta="Listo, Dr. Valles.",
+            respuesta=f"Listo, {trato.forma()}.",
         )
 
     if start_date is None:
@@ -625,7 +626,7 @@ def build_capture_response(
         fin=end.strftime("%Y-%m-%d %H:%M"),
         lugar=place,
         notas=notes,
-        respuesta="Listo, Dr. Valles.",
+        respuesta=f"Listo, {trato.forma()}.",
     )
 
 

@@ -143,7 +143,7 @@ async def test_event_with_date_defaults_to_one_hour(config):
         "fin": "2026-11-05 10:00",
         "lugar": "Centro",
         "notas": None,
-        "respuesta": "Listo, Dr. Valles.",
+        "respuesta": "Listo, doctor.",
     }
     call = parse.await_args.kwargs
     assert call["model"] == "gpt-6-luna"
@@ -170,7 +170,7 @@ async def test_reminder_with_date_uses_configured_default_time(config):
     assert result.tipo == "recordatorio"
     assert result.inicio == "2026-10-27 09:00"
     assert result.fin is None
-    assert result.respuesta == "Listo, Dr. Valles."
+    assert result.respuesta == "Listo, doctor."
 
 
 async def test_clear_reminder_without_date_is_created_without_deadline(config):
@@ -187,7 +187,7 @@ async def test_clear_reminder_without_date_is_created_without_deadline(config):
 
     assert result.tipo == "recordatorio"
     assert result.inicio is None and result.fin is None
-    assert result.respuesta == "Listo, Dr. Valles."
+    assert result.respuesta == "Listo, doctor."
 
 
 async def test_event_without_date_returns_none_and_explains_missing_field(config):
@@ -205,15 +205,15 @@ async def test_event_without_date_returns_none_and_explains_missing_field(config
 
     assert result.tipo == "ninguno"
     assert result.titulo is None and result.inicio is None and result.fin is None
-    assert result.respuesta == "No encontré la fecha, Dr. Valles."
+    assert result.respuesta == "No encontré la fecha, doctor."
 
 
 @pytest.mark.parametrize(
     ("reason", "message"),
     [
-        ("titulo", "No encontré un título, Dr. Valles."),
-        ("hora_evento", "No encontré la hora, Dr. Valles."),
-        ("contenido_claro", "No encontré nada que agregar, Dr. Valles."),
+        ("titulo", "No encontré un título, doctor."),
+        ("hora_evento", "No encontré la hora, doctor."),
+        ("contenido_claro", "No encontré nada que agregar, doctor."),
     ],
 )
 async def test_none_responses_are_short(config, reason, message):
@@ -255,7 +255,7 @@ async def test_flight_title_excludes_passenger_and_converts_arrival_from_config(
     assert "Abraham" not in result.titulo
     assert result.inicio == "2026-11-05 12:13"
     assert result.fin == "2026-11-05 17:35"
-    assert result.respuesta == "Listo, Dr. Valles."
+    assert result.respuesta == "Listo, doctor."
 
 
 async def test_flight_departure_and_arrival_are_converted_to_user_timezone(config, monkeypatch):
@@ -451,7 +451,7 @@ async def test_two_trips_select_the_requested_or_next_future_trip(config, monkey
         "fin": "2026-10-25 17:35",
         "lugar": "Centro",
         "notas": None,
-        "respuesta": "Listo, Dr. Valles.",
+        "respuesta": "Listo, doctor.",
     }
 
 
@@ -514,7 +514,7 @@ async def test_invalid_flight_is_not_created(config, invalid_trip):
 
     assert result.tipo == "ninguno"
     assert result.titulo is None and result.inicio is None and result.fin is None
-    assert result.respuesta == "No pude leer bien el vuelo, Dr. Valles."
+    assert result.respuesta == "No pude leer bien el vuelo, doctor."
 
 
 async def test_tomorrow_is_resolved_from_trusted_local_date(config, monkeypatch):

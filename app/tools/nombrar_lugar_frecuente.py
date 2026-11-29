@@ -28,7 +28,7 @@ async def nombrar_lugar_frecuente(nombre: str, *, context: ToolContext) -> dict[
     """Ponle nombre al lugar frecuente por el que JARVIS acaba de preguntar («veo que
     suele ir a un mismo lugar… ¿qué lugar es?» o «¿es su casa?»). Llámala cuando el
     usuario conteste con el nombre («es el hospital», «sí, es mi casa» → «Casa»).
-    Responde «Anotado, Dr. Valles.».
+    Confirma con una frase breve («Anotado»).
     """
     if context.store is None or not nombre.strip():
         return {"ok": False, "mensaje": "No pude guardar el nombre del lugar."}
