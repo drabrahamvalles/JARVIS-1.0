@@ -70,7 +70,7 @@ def _messages(turns: list[dict]) -> list[dict[str, str]]:
 
 
 # Documentos de estado genéricos (usuarios/{id}/estado/{nombre}).
-ESTADOS = ("recados", "personas", "disponibilidad")
+ESTADOS = ("recados", "personas", "disponibilidad", "tareas_mac")
 
 
 def _check_estado(name: str) -> None:

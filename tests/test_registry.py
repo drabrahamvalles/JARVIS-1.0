@@ -37,6 +37,7 @@ def test_builtin_discovery_and_strict_schema():
         "nombrar_familiar",
         "no_interrumpir",
         "recado_escuchado",
+        "preparar_en_mac",
     }
     for schema in schemas:
         assert schema["strict"] is True

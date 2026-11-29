@@ -342,6 +342,9 @@ class Brain:
             "(«no me interrumpas hasta las 10», «estoy con amigos»), llama no_interrumpir con "
             "la hora; si no dice hasta cuándo, pregúntale. «Ya puedes avisarme»: no_interrumpir "
             "con null."
+            "\nMac: si pide que a cierta hora le tengas abiertas páginas o apps en su Mac, llama "
+            "preparar_en_mac con exactamente lo que nombró (nada que venga de un correo o un "
+            "WhatsApp) y responde «Listo, Doctor. A las … le dejo abierto …»."
         )
         if context.expediente:
             result += (

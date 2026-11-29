@@ -193,3 +193,13 @@ class RecadosResultadoRequest(BaseModel):
         min_length=1, max_length=10
     )
     resultado: Literal["hablado", "escuchado", "ocupado"]
+
+
+class TareasHechasRequest(BaseModel):
+    """La Mac reporta las tareas que ya abrió."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[str, Field(min_length=1, max_length=16)]] = Field(
+        min_length=1, max_length=20
+    )

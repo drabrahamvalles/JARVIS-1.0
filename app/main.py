@@ -20,7 +20,7 @@ from openai import (
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app import recados, salud
+from app import recados, salud, tareas_mac
 from app.avisos import Avisos
 from app.brain import Brain, BrainError
 from app.briefing import Briefing, BriefingError
@@ -40,6 +40,7 @@ from app.schemas import (
     CapturaResponse,
     DisponibilidadRequest,
     RecadosResultadoRequest,
+    TareasHechasRequest,
     UbicacionRequest,
     WhoopRequest,
     WhoopResponse,
@@ -410,6 +411,27 @@ def create_app(
         items = await run_in_threadpool(recados.pending_for_mac, context.store, zone)
         texto = recados.speech([item["texto"] for item in items]) if items else None
         return {"recados": items, "texto": texto}
+
+    @application.get("/mac/tareas", dependencies=[Depends(require_token)])
+    async def mac_tareas(request: Request) -> dict:
+        """El oído pregunta cada minuto si ya toca abrir algo en la Mac."""
+        context = await run_in_threadpool(
+            request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
+        )
+        if context.store is None:
+            raise HTTPException(503, "Sin almacenamiento")
+        zone, _ = active_timezone(context)
+        return {"tareas": await run_in_threadpool(tareas_mac.due, context.store, zone)}
+
+    @application.post("/mac/tareas/hecho", dependencies=[Depends(require_token)])
+    async def mac_tareas_hecho(payload: TareasHechasRequest, request: Request) -> dict:
+        context = await run_in_threadpool(
+            request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
+        )
+        if context.store is None:
+            raise HTTPException(503, "Sin almacenamiento")
+        count = await run_in_threadpool(tareas_mac.mark_done, context.store, payload.ids)
+        return {"ok": True, "tareas": count}
 
     @application.post("/recados/resultado", dependencies=[Depends(require_token)])
     async def recados_resultado(payload: RecadosResultadoRequest, request: Request) -> dict:
