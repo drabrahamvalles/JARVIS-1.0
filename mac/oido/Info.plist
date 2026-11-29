@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.jarvis.oido</string>
+    <key>CFBundleName</key><string>JARVIS Oído</string>
+    <key>CFBundleDisplayName</key><string>JARVIS Oído</string>
+    <key>CFBundleExecutable</key><string>jarvis-oido</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <!-- Sin ícono en el Dock: corre en segundo plano. -->
+    <key>LSUIElement</key><true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>JARVIS escucha la palabra «Jarvis» para responderle. El audio no sale de esta Mac.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>La voz se convierte en texto dentro de esta Mac; solo lo que diga después de «Jarvis» va al servidor de JARVIS.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Para guardar en Recordatorios lo que le pida a JARVIS que le recuerde.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Para guardar en Recordatorios lo que le pida a JARVIS que le recuerde.</string>
+</dict>
+</plist>
