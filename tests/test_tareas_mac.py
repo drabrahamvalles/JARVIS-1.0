@@ -34,6 +34,7 @@ async def test_schedules_opens_on_time_and_once(context):
         "16:00",
         ["https://www.uworld.com", "https://www.uworld.com", " "],
         ["Anki"],
+        None,
         context=context,
     )
     assert result["ok"] is True and result["hora"] == "2026-11-28 16:00"
@@ -47,6 +48,7 @@ async def test_schedules_opens_on_time_and_once(context):
             "id": ready[0]["id"],
             "paginas": ["https://www.uworld.com"],
             "apps": ["Anki"],
+            "navegador": "Safari",
             "texto": "Doctor, ya le dejé listo lo de las 16:00.",
         }
     ]
@@ -55,7 +57,7 @@ async def test_schedules_opens_on_time_and_once(context):
 
 
 async def test_past_hour_means_tomorrow_and_expires_after_two_hours(context):
-    result = await preparar_en_mac("09:00", ["https://anki.net"], [], context=context)
+    result = await preparar_en_mac("09:00", ["https://anki.net"], [], None, context=context)
     assert result["hora"] == "2026-11-29 09:00"
     Clock.current = datetime(2026, 11, 29, 11, 1, tzinfo=ZONE)
     assert tareas_mac.due(context.store, "America/Monterrey") == []
@@ -73,15 +75,17 @@ async def test_past_hour_means_tomorrow_and_expires_after_two_hours(context):
     ],
 )
 async def test_rejects_unsafe_targets(context, pages, apps):
-    result = await preparar_en_mac("16:00", pages, apps, context=context)
+    result = await preparar_en_mac("16:00", pages, apps, None, context=context)
     assert result["ok"] is False
     assert context.store.read_estado("tareas_mac") is None
 
 
 async def test_needs_something_and_valid_hour(context):
-    assert (await preparar_en_mac("16:00", [], [], context=context))["ok"] is False
-    assert (await preparar_en_mac("4 pm", ["https://a.com"], [], context=context))["ok"] is False
-    far = await preparar_en_mac("2026-12-20 10:00", ["https://a.com"], [], context=context)
+    assert (await preparar_en_mac("16:00", [], [], None, context=context))["ok"] is False
+    assert (await preparar_en_mac("4 pm", ["https://a.com"], [], None, context=context))[
+        "ok"
+    ] is False
+    far = await preparar_en_mac("2026-12-20 10:00", ["https://a.com"], [], None, context=context)
     assert far["ok"] is False
 
 
@@ -93,3 +97,25 @@ def test_endpoints_require_token_and_work(client):
     assert response.status_code == 422
     response = client.post("/mac/tareas/hecho", json={"ids": ["a"]}, headers=AUTH)
     assert response.json() == {"ok": True, "tareas": 0}
+
+
+def test_drive_search_with_account_is_allowed():
+    url = (
+        "https://drive.google.com/drive/search?q=notas%20metabolismo"
+        "&authuser=abrahamvalles620@gmail.com"
+    )
+    search = "https://www.google.com/search?q=Boards+and+Beyond"
+    assert tareas_mac.clean_pages([url, search]) == [url, search]
+
+
+async def test_open_now_in_safari_or_named_browser_without_speaking_again(context):
+    result = await preparar_en_mac("ahora", ["https://www.youtube.com"], [], None, context=context)
+    assert result["ok"] is True and result["hora"] == "ahora" and result["navegador"] == "Safari"
+    ready = tareas_mac.due(context.store, "America/Monterrey")
+    # Ya toca, y la Mac no vuelve a hablar: JARVIS ya contestó.
+    assert ready[0]["navegador"] == "Safari" and ready[0]["texto"] == ""
+    chrome = await preparar_en_mac("ahora", ["https://a.com"], [], "chrome", context=context)
+    assert chrome["navegador"] == "Google Chrome"
+    assert tareas_mac.due(context.store, "America/Monterrey")[1]["navegador"] == "Google Chrome"
+    unknown = await preparar_en_mac("ahora", ["https://a.com"], [], "Netscape", context=context)
+    assert unknown["ok"] is False

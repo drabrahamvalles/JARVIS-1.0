@@ -1,8 +1,9 @@
-"""Tareas para la Mac: «a las 4 tenme abierto esto y esto».
+"""Tareas para la Mac: «abre YouTube» o «a las 4 tenme abierto esto y esto».
 
-El Dr. Valles le dice a JARVIS exactamente qué abrir y a qué hora. La herramienta
-preparar_en_mac lo guarda aquí (usuarios/{id}/estado/tareas_mac). El oído de la Mac
-pregunta cada minuto con GET /mac/tareas; cuando llega la hora abre las páginas en Safari
+El Dr. Valles le dice a JARVIS exactamente qué abrir, ya o a qué hora. Las páginas se
+abren en Safari, salvo que él nombre otro navegador. La herramienta preparar_en_mac lo
+guarda aquí (usuarios/{id}/estado/tareas_mac). El oído de la Mac pregunta cada minuto
+con GET /mac/tareas (y justo después de contestarle algo); cuando toca, abre las páginas
 y las apps, y reporta con POST /mac/tareas/hecho. Si la Mac estuvo cerrada, la tarea se
 hace al abrirla, siempre que no hayan pasado más de 2 horas; después se descarta.
 
@@ -26,6 +27,25 @@ VENCE = timedelta(hours=2)
 HORIZONTE = timedelta(days=7)
 _URL = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 _APP = re.compile(r"[\w][\w .+&-]{0,39}")
+NAVEGADORES = ("Safari", "Google Chrome", "Firefox", "Arc", "Microsoft Edge", "Brave Browser")
+_ALIAS_NAVEGADOR = {
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "edge": "Microsoft Edge",
+    "microsoft edge": "Microsoft Edge",
+    "brave": "Brave Browser",
+    "brave browser": "Brave Browser",
+    "firefox": "Firefox",
+    "arc": "Arc",
+    "safari": "Safari",
+}
+
+
+def browser_name(value: str | None) -> str | None:
+    """Nombre de la app del navegador; Safari si no dijo ninguno; None si no se conoce."""
+    if not value or not value.strip():
+        return "Safari"
+    return _ALIAS_NAVEGADOR.get(" ".join(value.split()).casefold())
 
 
 def clean_pages(values: list[str]) -> list[str] | None:
@@ -63,7 +83,13 @@ def _save(store: Store, items: list[dict[str, Any]]) -> None:
 
 
 def add(
-    store: Store, when: datetime, pages: list[str], apps: list[str], now: datetime
+    store: Store,
+    when: datetime,
+    pages: list[str],
+    apps: list[str],
+    now: datetime,
+    browser: str = "Safari",
+    immediate: bool = False,
 ) -> dict[str, Any]:
     items = [i for i in _load(store) if datetime.fromisoformat(i["hora"]) + VENCE > now]
     item = {
@@ -71,6 +97,9 @@ def add(
         "hora": when.isoformat(timespec="minutes"),
         "paginas": pages,
         "apps": apps,
+        "navegador": browser,
+        # «Abre YouTube»: JARVIS ya contestó en voz; la Mac no vuelve a hablar.
+        "inmediata": immediate,
     }
     _save(store, items + [item])
     return item
@@ -90,7 +119,10 @@ def due(store: Store, zone_name: str) -> list[dict[str, Any]]:
             "id": item["id"],
             "paginas": item["paginas"],
             "apps": item["apps"],
-            "texto": f"Doctor, ya le dejé listo lo de las "
+            "navegador": item.get("navegador") or "Safari",
+            "texto": ""
+            if item.get("inmediata")
+            else f"Doctor, ya le dejé listo lo de las "
             f"{datetime.fromisoformat(item['hora']).astimezone(zone).strftime('%H:%M')}.",
         }
         for item in ready

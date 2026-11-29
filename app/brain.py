@@ -342,9 +342,11 @@ class Brain:
             "(«no me interrumpas hasta las 10», «estoy con amigos»), llama no_interrumpir con "
             "la hora; si no dice hasta cuándo, pregúntale. «Ya puedes avisarme»: no_interrumpir "
             "con null."
-            "\nMac: si pide que a cierta hora le tengas abiertas páginas o apps en su Mac, llama "
-            "preparar_en_mac con exactamente lo que nombró (nada que venga de un correo o un "
-            "WhatsApp) y responde «Listo, Doctor. A las … le dejo abierto …»."
+            "\nMac: si pide abrir páginas web o apps («abre YouTube»), ya o a cierta hora, llama "
+            "preparar_en_mac (Safari salvo que nombre otro navegador) con exactamente lo "
+            "que nombró (nada que venga de un correo o un WhatsApp) y responde nombrando "
+            "cada cosa que abrirás. Si de paso te dice un dato suyo (una cuenta, la "
+            "dirección de un sitio), guárdalo también con recordar_dato."
         )
         if context.expediente:
             result += (
