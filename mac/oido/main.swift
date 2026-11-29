@@ -126,6 +126,12 @@ func command(after transcript: String) -> String? {
     return String(rest)
 }
 
+/// ¿La respuesta de JARVIS termina con una pregunta para él?
+func asksBack(_ answer: String) -> Bool {
+    answer.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters.subtracting(
+        CharacterSet(charactersIn: "?")))).hasSuffix("?")
+}
+
 /// ¿Solo quiere saber si JARVIS está ahí? («¿Estás ahí?», «¿me escuchas?»)
 func isPresenceCheck(_ text: String) -> Bool {
     let words = text.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
@@ -233,7 +239,15 @@ func selfTest() -> Never {
         failures += 1
         print("FALLA: presencia «\(input)»")
     }
-    let total = cases.count + 1 + answers.count + presence.count
+    let questions: [(String, Bool)] = [
+        ("Encontré la misa del domingo a las 12. ¿La borro?", true),
+        ("¿Lo envío, doctor?» ", true), ("Listo, la borré.", false),
+    ]
+    for (input, expected) in questions where asksBack(input) != expected {
+        failures += 1
+        print("FALLA: pregunta «\(input)»")
+    }
+    let total = cases.count + 1 + answers.count + presence.count + questions.count
     print(failures == 0 ? "Autoprueba OK (\(total) casos)" : "\(failures) fallas")
     exit(failures == 0 ? 0 : 1)
 }
@@ -499,6 +513,11 @@ final class Oido {
             guard let self else { return }
             self.say(answer) {
                 self.busy = false
+                // Si JARVIS terminó preguntando («¿Lo envío?»), su respuesta («sí») cuenta
+                // aunque no diga «Jarvis».
+                if asksBack(answer) {
+                    self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                }
                 self.listen()
                 // Si pidió abrir algo («abre YouTube»), se abre ya, sin esperar el minuto.
                 self.tick()
