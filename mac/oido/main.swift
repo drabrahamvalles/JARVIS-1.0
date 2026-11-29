@@ -9,6 +9,16 @@
 // Si la respuesta trae un recordatorio, lo guarda en la app Recordatorios (lista «Tareas»),
 // igual que el Atajo del iPhone; iCloud lo pasa al iPhone.
 //
+// Cada minuto pregunta al servidor:
+// - GET /mac/tareas: si ya toca abrir algo («a las 4 tenme abierto…»), abre las páginas en
+//   Safari y las apps, y avisa.
+// - GET /recados (solo si él usó la Mac en los últimos 5 minutos): si hay recados de
+//   WhatsApp, primero escucha 20 segundos con el clasificador de sonidos de Apple (sin
+//   transcribir nada) para saber si está platicando con alguien. Si hay conversación, no
+//   habla y lo reporta («ocupado»; si es urgente, el servidor manda la notificación en
+//   silencio). Si no, dice los recados, pregunta «¿Me escuchó?» y escucha 10 segundos su
+//   «sí».
+//
 // Privacidad: el audio nunca sale de la Mac. Si el idioma no se puede reconocer dentro de
 // la Mac, el programa no escucha. Al servidor solo llega el texto después de «Jarvis».
 // El registro (~/.jarvis/oido.log) no guarda lo que se dijo ni lo que se respondió.
@@ -22,7 +32,9 @@
 import AVFoundation
 import EventKit
 import Foundation
+import CoreGraphics
 import Security
+import SoundAnalysis
 import Speech
 
 let home = FileManager.default.homeDirectoryForCurrentUser
@@ -35,12 +47,26 @@ let waitAfterBareWake: TimeInterval = 5
 // Cada cuánto se reinicia el reconocimiento si no se ha dicho «Jarvis» (las tareas largas
 // de Apple se cortan solas y el texto acumulado crece).
 let restartEvery: TimeInterval = 50
+// Cada cuánto pregunta al servidor por tareas y recados.
+let pollEvery: TimeInterval = 60
+// Se considera que él está en la Mac si la usó en los últimos 5 minutos.
+let activeWithin: TimeInterval = 300
+// Después de oír una conversación, no vuelve a intentar los recados en 10 minutos.
+let busyBackoff: TimeInterval = 600
+// Tiempo para contestar «sí» después de un recado.
+let confirmWithin: TimeInterval = 10
+let yesWords: Set<String> = [
+    "si", "sip", "ya", "ok", "okay", "okey", "listo", "enterado", "gracias", "va", "claro",
+    "perfecto", "escuche", "entendido",
+]
 
 struct Config: Codable {
     let url: String
     var idioma: String?
     var voz: String?
     var silencio: Double?
+    // Segundos que escucha antes de dar un recado.
+    var escucha: Double?
 }
 
 func log(_ message: String) {
@@ -75,6 +101,60 @@ func command(after transcript: String) -> String? {
     return String(rest)
 }
 
+/// ¿Contestó que sí escuchó el recado? «Sí», «ya lo escuché», «ok, gracias».
+func confirms(_ transcript: String) -> Bool {
+    let words = transcript.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
+    if words.contains("no") || words.contains(where: { $0.hasPrefix("repit") }) { return false }
+    return words.contains(where: { yesWords.contains($0) })
+}
+
+/// ¿Usó el teclado, el ratón o el trackpad en los últimos minutos?
+func userActive() -> Bool {
+    guard let anyInput = CGEventType(rawValue: ~0) else { return false }
+    return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+        < activeWithin
+}
+
+/// Cuenta, segundo a segundo, si lo que se oye es voz o música. No transcribe nada.
+final class SoundCounter: NSObject, SNResultsObserving {
+    private let lock = NSLock()
+    private var total = 0
+    private var speech = 0
+    private var music = 0
+
+    func request(_ request: SNRequest, didProduce result: SNResult) {
+        guard let result = result as? SNClassificationResult else { return }
+        let voice = result.classification(forIdentifier: "speech")?.confidence ?? 0
+        let song = result.classification(forIdentifier: "music")?.confidence ?? 0
+        lock.lock()
+        total += 1
+        if voice > 0.5 { speech += 1 }
+        if song > 0.5 { music += 1 }
+        lock.unlock()
+    }
+
+    func request(_ request: SNRequest, didFailWithError error: Error) {
+        log("analisis_fallo")
+    }
+
+    /// Hay conversación si se oye voz buena parte del tiempo y no es sobre todo música.
+    /// La tele o un video con diálogo pueden contar como conversación: así se equivoca
+    /// hacia no interrumpir.
+    var conversation: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard total >= 5 else { return false }
+        return Double(speech) / Double(total) >= 0.3 && Double(music) / Double(total) < 0.3
+    }
+
+    /// Solo conteos, para ajustar los umbrales con el registro; nunca contenido.
+    var summary: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return "ventanas=\(total) voz=\(speech) musica=\(music)"
+    }
+}
+
 /// Quita marcas de formato que la voz leería en voz alta.
 func spoken(_ text: String) -> String {
     text.replacingOccurrences(of: "[*#`_]", with: "", options: .regularExpression)
@@ -103,7 +183,16 @@ func selfTest() -> Never {
         failures += 1
         print("FALLA: limpieza de formato")
     }
-    print(failures == 0 ? "Autoprueba OK (\(cases.count + 1) casos)" : "\(failures) fallas")
+    let answers: [(String, Bool)] = [
+        ("Sí", true), ("sí, gracias", true), ("ya lo escuché", true), ("Ok", true),
+        ("no", false), ("repítelo por favor", false), ("estaba pensando", false),
+    ]
+    for (input, expected) in answers where confirms(input) != expected {
+        failures += 1
+        print("FALLA: confirmación «\(input)»")
+    }
+    let total = cases.count + 1 + answers.count
+    print(failures == 0 ? "Autoprueba OK (\(total) casos)" : "\(failures) fallas")
     exit(failures == 0 ? 0 : 1)
 }
 
@@ -181,6 +270,14 @@ final class Oido {
     var silenceTimer: Timer?
     var restartTimer: Timer?
     var busy = false
+    var micFormat: AVAudioFormat?
+    // Clasificador de sonidos mientras decide si hay conversación (protegido por `lock`).
+    var analyzer: SNAudioStreamAnalyzer?
+    var analyzerPosition: AVAudioFramePosition = 0
+    var checking = false
+    var nextRecadosCheck = Date()
+    var confirmIds: [String] = []
+    var confirmUntil: Date?
 
     init(config: Config, token: String, recognizer: SFSpeechRecognizer) {
         self.config = config
@@ -197,6 +294,9 @@ final class Oido {
             guard let self, !self.engine.isRunning else { return }
             self.restartEngine()
         }
+        _ = Timer.scheduledTimer(withTimeInterval: pollEvery, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
         openMicrophone()
         log("escuchando")
         listen()
@@ -208,12 +308,17 @@ final class Oido {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             quit("No hay micrófono disponible.")
         }
+        micFormat = format
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
             self.lock.lock()
             let current = self.request
+            let sound = self.analyzer
+            let position = self.analyzerPosition
+            if sound != nil { self.analyzerPosition += AVAudioFramePosition(buffer.frameLength) }
             self.lock.unlock()
             current?.append(buffer)
+            sound?.analyze(buffer, atAudioFramePosition: position)
         }
         engine.prepare()
         do {
@@ -282,6 +387,17 @@ final class Oido {
 
     func handle(result: SFSpeechRecognitionResult?, failed: Bool, generation mine: Int) {
         guard mine == generation, !busy else { return }
+        if let until = confirmUntil {
+            if Date() > until {
+                confirmUntil = nil
+                confirmIds = []
+            } else if let result, confirms(result.bestTranscription.formattedString) {
+                call("POST", "/recados/resultado", body: ["ids": confirmIds, "resultado": "escuchado"])
+                log("recados_escuchados")
+                confirmUntil = nil
+                confirmIds = []
+            }
+        }
         if let result, let heard = command(after: result.bestTranscription.formattedString) {
             pending = heard
             silenceTimer?.invalidate()
@@ -313,6 +429,135 @@ final class Oido {
             guard let self else { return }
             self.say(answer) {
                 self.busy = false
+                self.listen()
+            }
+        }
+    }
+
+    /// Petición al servidor; `done` recibe el JSON (o nil si falló) en el hilo principal.
+    func call(
+        _ method: String, _ path: String, body: [String: Any]? = nil, quiet: Bool = false,
+        done: (([String: Any]?) -> Void)? = nil
+    ) {
+        var base = config.url
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + path) else {
+            done?(nil)
+            return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            var json: [String: Any]?
+            if status == 200, let data {
+                json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            } else if !quiet {
+                log("servidor_fallo ruta=\(path) http=\(status)")
+            }
+            DispatchQueue.main.async { done?(json) }
+        }.resume()
+    }
+
+    /// Cada minuto: primero las tareas que ya tocan; luego, si él está en la Mac, recados.
+    func tick() {
+        guard !busy, !checking else { return }
+        call("GET", "/mac/tareas", quiet: true) { [weak self] json in
+            guard let self, !self.busy, !self.checking else { return }
+            if let task = (json?["tareas"] as? [[String: Any]])?.first {
+                self.runTask(task)
+                return
+            }
+            guard userActive(), Date() >= self.nextRecadosCheck else { return }
+            self.call("GET", "/recados", quiet: true) { [weak self] json in
+                guard let self, let text = json?["texto"] as? String,
+                    let items = json?["recados"] as? [[String: Any]], !items.isEmpty
+                else { return }
+                self.checkThenSay(ids: items.compactMap { $0["id"] as? String }, text: text)
+            }
+        }
+    }
+
+    /// Abre en Safari y en las apps lo que él pidió para esta hora.
+    func runTask(_ task: [String: Any]) {
+        let pages = (task["paginas"] as? [String] ?? []).filter {
+            $0.lowercased().hasPrefix("https://") || $0.lowercased().hasPrefix("http://")
+        }
+        let apps = (task["apps"] as? [String] ?? []).filter {
+            !$0.isEmpty && !$0.contains("/") && !$0.hasPrefix("-")
+        }
+        if !pages.isEmpty { openWith(["-a", "Safari"] + pages) }
+        for app in apps { openWith(["-a", app]) }
+        if let id = task["id"] as? String {
+            call("POST", "/mac/tareas/hecho", body: ["ids": [id]])
+        }
+        log("tarea_abierta paginas=\(pages.count) apps=\(apps.count)")
+        busy = true
+        endTask()
+        say(task["texto"] as? String ?? "Doctor, ya está listo.") { [weak self] in
+            self?.busy = false
+            self?.listen()
+        }
+    }
+
+    func openWith(_ arguments: [String]) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = arguments
+        do {
+            try process.run()
+        } catch {
+            log("abrir_fallo")
+        }
+    }
+
+    /// Escucha unos segundos si hay conversación; si no, dice los recados.
+    func checkThenSay(ids: [String], text: String) {
+        guard !ids.isEmpty, let format = micFormat,
+            let classify = try? SNClassifySoundRequest(classifierIdentifier: .version1)
+        else { return }
+        let counter = SoundCounter()
+        let sound = SNAudioStreamAnalyzer(format: format)
+        do {
+            try sound.add(classify, withObserver: counter)
+        } catch {
+            log("analisis_fallo")
+            return
+        }
+        checking = true
+        lock.lock()
+        analyzer = sound
+        analyzerPosition = 0
+        lock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (config.escucha ?? 20)) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.analyzer = nil
+            self.lock.unlock()
+            self.checking = false
+            log("recados_escucha \(counter.summary)")
+            if counter.conversation {
+                log("recados_ocupado")
+                self.call("POST", "/recados/resultado", body: ["ids": ids, "resultado": "ocupado"])
+                self.nextRecadosCheck = Date().addingTimeInterval(busyBackoff)
+                return
+            }
+            // Si mientras tanto le pidió algo a JARVIS, se intenta en el siguiente minuto.
+            guard !self.busy else { return }
+            self.busy = true
+            self.endTask()
+            self.say(text) { [weak self] in
+                guard let self else { return }
+                self.call("POST", "/recados/resultado", body: ["ids": ids, "resultado": "hablado"])
+                log("recados_dichos cantidad=\(ids.count)")
+                self.busy = false
+                self.confirmIds = ids
+                self.confirmUntil = Date().addingTimeInterval(confirmWithin)
                 self.listen()
             }
         }

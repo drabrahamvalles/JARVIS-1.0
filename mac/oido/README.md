@@ -5,6 +5,22 @@ lo que se dijo después («Jarvis, ¿qué tengo mañana?»), espera 1.5 s de sil
 a `POST /ask` y lee la respuesta en voz alta. No hace sonido de confirmación. Mientras
 habla no escucha.
 
+## También
+
+- **Tareas a una hora:** «Jarvis, a las 4 tenme abierto UWorld y Anki». Cada minuto
+  pregunta al servidor (`GET /mac/tareas`); cuando toca, abre las páginas en Safari y las
+  apps, y dice «Doctor, ya le dejé listo lo de las 16:00». Si la Mac estaba cerrada, lo
+  hace al abrirla (hasta 2 horas después).
+- **Recados de WhatsApp:** si él usó la Mac en los últimos 5 minutos, pide los recados
+  (`GET /recados`). Antes de hablar escucha 20 segundos con el clasificador de sonidos de
+  Apple, **sin transcribir**, solo para saber si se oye voz (conversación) o música. Si
+  hay conversación, no habla, lo reporta y vuelve a intentar en 10 minutos (si es
+  urgente, el servidor manda la notificación «JARVIS urgente»). Si no, dice los recados,
+  pregunta «¿Me escuchó?» y durante 10 segundos espera un «sí», «ya» u «ok».
+  Mientras la Mac se encarga, el iPhone no los repite.
+- Una tele o un video con diálogo pueden contar como conversación: en la duda, no
+  interrumpe.
+
 ## Privacidad
 
 - La voz se convierte en texto **dentro de la Mac** (reconocimiento de Apple sin servidor).
@@ -36,11 +52,12 @@ Antes de instalar:
 ## Configuración (`~/.jarvis/oido.json`)
 
 ```json
-{"url": "https://…run.app", "idioma": "es-MX", "silencio": 1.5, "voz": null}
+{"url": "https://…run.app", "idioma": "es-MX", "silencio": 1.5, "voz": null, "escucha": 20}
 ```
 
 - `silencio`: segundos callado para dar la pregunta por terminada.
 - `voz`: nombre para `say -v` (por ejemplo `"Paulina"`); `null` usa la voz del sistema.
+- `escucha`: segundos que escucha antes de dar un recado (20 si no se pone).
 
 Después de cambiarla: `launchctl kickstart -k gui/$(id -u)/com.jarvis.oido`.
 
