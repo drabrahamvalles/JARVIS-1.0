@@ -536,3 +536,18 @@ crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
 - Herramientas: `nombrar_familiar`, `recado_escuchado`, `no_interrumpir` (máximo 12 h).
 - La rutina pregunta una vez cada familiar que falte (mamá, papá, hermanas, novia), antes
   que los lugares sin nombre.
+
+## Mac: tareas a una hora, recados y lector cada 30 minutos (28/11/2026)
+
+- `app/tareas_mac.py` + herramienta `preparar_en_mac(hora, paginas, apps)`: solo `http(s)://`
+  y nombres de app simples (sin `/`, `;` ni `-` inicial). `GET /mac/tareas` devuelve las
+  que ya tocan (vencen 2 horas después); `POST /mac/tareas/hecho` las borra.
+- Oído (`mac/oido/main.swift`): cada 60 s `GET /mac/tareas`; si él usó la Mac en los
+  últimos 5 min (`CGEventSource`), `GET /recados`. Antes de hablar, 20 s de
+  `SNClassifySoundRequest(.version1)` sobre el mismo micrófono: conversación si «speech»
+  > 0.5 en al menos 30 % de las ventanas y «music» en menos de 30 %. Ocupado → `resultado:
+  ocupado` y 10 min de espera. Si habla → `hablado`, y 10 s para un «sí» → `escuchado`.
+- Lector de WhatsApp: cada 30 min (`StartInterval 1800`). Autor solo si los últimos 10
+  dígitos de su JID están en la copia local de Contactos (`AddressBook-v22.abcddb`, leída
+  gracias al Acceso total al disco). Autores «@lid» van sin nombre. `chat` ya no lleva el
+  nombre de un chat individual (solo «chat N»); los grupos van con su nombre.

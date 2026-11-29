@@ -44,7 +44,11 @@ autor, el Dr. Abraham Valles. No es un servicio público ni tiene otros usuarios
 - **Micrófono de la Mac («Hey JARVIS»).** Un programa en la Mac escucha el micrófono y
   convierte la voz en texto dentro de la propia Mac, sin mandar el audio a ningún lado.
   Solo cuando oye «Jarvis» manda al servidor el texto de lo que se dijo después. No guarda
-  audio ni transcripciones.
+  audio ni transcripciones. Antes de dar un recado escucha 20 segundos solo para saber si
+  se oye voz o música (sin convertir nada a texto); al servidor solo le dice «ocupado» o
+  no.
+- **Tareas en la Mac.** Lo que el usuario pide abrir a cierta hora (direcciones web y
+  nombres de apps) se guarda hasta que se abre o hasta 2 horas después de la hora.
 - **Avisos de voz.** Los avisos de salida son correos de JARVIS a la propia
   cuenta del usuario («Aviso de JARVIS»), que un Atajo del iPhone lee en voz
   alta. No salen a nadie más.

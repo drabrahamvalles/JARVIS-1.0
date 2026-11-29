@@ -87,8 +87,9 @@ costo mensual, así que necesita mi aprobación (regla de AGENTS.md).
 ## Recados de WhatsApp (28/11/2026)
 
 Invitaciones de WhatsApp sin contestar → recado por voz en buen momento, con «¿Me
-escuchó?». Servidor listo; falta en la Mac: lector con Contactos cada 30 minutos y oído
-que escucha 15–25 s antes de hablar (sin transcribir). Atajos manuales: modos de
+escuchó?». Servidor, oído (escucha 20 s antes de hablar, sin transcribir) y lector con
+Contactos cada 30 minutos listos; falta instalar el lector en la Mac que se quede prendida.
+También: «a las 4 tenme abierto…» (tareas en la Mac). Atajos manuales: modos de
 Concentración y AirPods (docs/atajos/avisos-de-voz.md, puntos 4 y 5). Detalle técnico
 en docs/notas-tecnicas.md.
 
