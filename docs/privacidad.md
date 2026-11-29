@@ -52,6 +52,10 @@ autor, el Dr. Abraham Valles. No es un servicio público ni tiene otros usuarios
 - **Avisos de voz.** Los avisos de salida son correos de JARVIS a la propia
   cuenta del usuario («Aviso de JARVIS»), que un Atajo del iPhone lee en voz
   alta. No salen a nadie más.
+- **Tiempo extra al llegar.** Para calcular cuándo salir, el título y el lugar del
+  evento (y lo que él pidió recordar) se mandan una vez a la API de OpenAI para estimar
+  cuánto tarda en estacionarse, caminar y hacer filas. No se guarda nada más que los
+  minutos estimados.
 
 ## Dónde se procesan
 

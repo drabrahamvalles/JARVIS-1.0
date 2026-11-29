@@ -551,3 +551,15 @@ crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
   dígitos de su JID están en la copia local de Contactos (`AddressBook-v22.abcddb`, leída
   gracias al Acceso total al disco). Autores «@lid» van sin nombre. `chat` ya no lleva el
   nombre de un chat individual (solo «chat N»); los grupos van con su nombre.
+
+## Avisos de salida: tiempo extra al llegar y «ya llegó» (29/11/2026)
+
+- `app/llegada.py`: `Estimador` (modelo rápido, `responses.parse`, esquema estricto
+  estacionar/caminar/antes/detalle) una vez por evento; se guarda en
+  `avisos_salida.eventos[...].margen`. Recorte: cada parte 0–30, total máximo 45. Si falla:
+  5 min fuera de los lugares guardados, 0 en los suyos. Vuelos: 0 (el anticipo ya lo cubre).
+- Salida real = llegada − camino − margen. El primer aviso agrega «ya conté …».
+- Camino de 3 minutos o menos → `ya_llego` y no hay avisos (caso del cine del 28/11: llegó
+  temprano y aun así le dijo «salga en 15 minutos»).
+- Ubicación: el servidor solo conoce la última que mandó el iPhone (Atajo de JARVIS); no
+  hay ubicación en vivo hasta configurar el Atajo de ubicación automática.
