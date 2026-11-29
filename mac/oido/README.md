@@ -7,10 +7,12 @@ habla no escucha.
 
 ## También
 
-- **Tareas a una hora:** «Jarvis, a las 4 tenme abierto UWorld y Anki». Cada minuto
-  pregunta al servidor (`GET /mac/tareas`); cuando toca, abre las páginas en Safari y las
-  apps, y dice «Doctor, ya le dejé listo lo de las 16:00». Si la Mac estaba cerrada, lo
-  hace al abrirla (hasta 2 horas después).
+- **Abrir cosas, ya o a una hora:** «Jarvis, abre YouTube» lo abre en cuanto JARVIS
+  contesta; «a las 4 tenme abierto UWorld y Anki» a esa hora, con «Doctor, ya le dejé
+  listo lo de las 16:00». Las páginas van a Safari salvo que él diga otro navegador
+  («ábrelo en Chrome»). Pregunta al servidor cada minuto (`GET /mac/tareas`) y justo
+  después de cada respuesta. Si la Mac estaba cerrada, lo hace al abrirla (hasta 2 horas
+  después).
 - **Recados de WhatsApp:** si él usó la Mac en los últimos 5 minutos, pide los recados
   (`GET /recados`). Antes de hablar escucha 20 segundos con el clasificador de sonidos de
   Apple, **sin transcribir**, solo para saber si se oye voz (conversación) o música. Si

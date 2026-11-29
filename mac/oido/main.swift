@@ -9,9 +9,9 @@
 // Si la respuesta trae un recordatorio, lo guarda en la app Recordatorios (lista «Tareas»),
 // igual que el Atajo del iPhone; iCloud lo pasa al iPhone.
 //
-// Cada minuto pregunta al servidor:
-// - GET /mac/tareas: si ya toca abrir algo («a las 4 tenme abierto…»), abre las páginas en
-//   Safari y las apps, y avisa.
+// Cada minuto (y justo después de contestar algo) pregunta al servidor:
+// - GET /mac/tareas: si ya toca abrir algo («abre YouTube», «a las 4 tenme abierto…»),
+//   abre las páginas en Safari (u otro navegador que él nombre) y las apps.
 // - GET /recados (solo si él usó la Mac en los últimos 5 minutos): si hay recados de
 //   WhatsApp, primero escucha 20 segundos con el clasificador de sonidos de Apple (sin
 //   transcribir nada) para saber si está platicando con alguien. Si hay conversación, no
@@ -55,6 +55,10 @@ let activeWithin: TimeInterval = 300
 let busyBackoff: TimeInterval = 600
 // Tiempo para contestar «sí» después de un recado.
 let confirmWithin: TimeInterval = 10
+// Navegadores que se pueden pedir por nombre (Safari si no dice ninguno).
+let browsers: Set<String> = [
+    "Safari", "Google Chrome", "Firefox", "Arc", "Microsoft Edge", "Brave Browser",
+]
 let yesWords: Set<String> = [
     "si", "sip", "ya", "ok", "okay", "okey", "listo", "enterado", "gracias", "va", "claro",
     "perfecto", "escuche", "entendido",
@@ -430,6 +434,8 @@ final class Oido {
             self.say(answer) {
                 self.busy = false
                 self.listen()
+                // Si pidió abrir algo («abre YouTube»), se abre ya, sin esperar el minuto.
+                self.tick()
             }
         }
     }
@@ -491,15 +497,20 @@ final class Oido {
         let apps = (task["apps"] as? [String] ?? []).filter {
             !$0.isEmpty && !$0.contains("/") && !$0.hasPrefix("-")
         }
-        if !pages.isEmpty { openWith(["-a", "Safari"] + pages) }
+        let named = task["navegador"] as? String ?? "Safari"
+        let browser = browsers.contains(named) ? named : "Safari"
+        if !pages.isEmpty { openWith(["-a", browser] + pages) }
         for app in apps { openWith(["-a", app]) }
         if let id = task["id"] as? String {
             call("POST", "/mac/tareas/hecho", body: ["ids": [id]])
         }
         log("tarea_abierta paginas=\(pages.count) apps=\(apps.count)")
+        // «Abre YouTube»: JARVIS ya contestó; no se vuelve a hablar.
+        let text = task["texto"] as? String ?? ""
+        guard !text.isEmpty else { return }
         busy = true
         endTask()
-        say(task["texto"] as? String ?? "Doctor, ya está listo.") { [weak self] in
+        say(text) { [weak self] in
             self?.busy = false
             self?.listen()
         }

@@ -563,3 +563,14 @@ crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
   temprano y aun así le dijo «salga en 15 minutos»).
 - Ubicación: el servidor solo conoce la última que mandó el iPhone (Atajo de JARVIS); no
   hay ubicación en vivo hasta configurar el Atajo de ubicación automática.
+
+## Abrir cosas en la Mac sin decir «Safari» (29/11/2026)
+
+- `preparar_en_mac(hora, paginas, apps, navegador)`: `hora: "ahora"` para «abre YouTube»;
+  `navegador` null → Safari; alias conocidos (Chrome, Firefox, Arc, Edge, Brave). Las
+  inmediatas no llevan `texto` (JARVIS ya contestó). El oído consulta `GET /mac/tareas`
+  al terminar cada respuesta, así que se abre en segundos.
+- No adivina sitios: si no tiene la dirección (expediente o certeza), abre la búsqueda de
+  Google. Google con cuenta: `authuser=<correo>`; Drive por tema:
+  `drive.google.com/drive/search?q=…&authuser=…`. `recordar_dato` guarda cuentas y
+  direcciones aunque se digan de pasada.
