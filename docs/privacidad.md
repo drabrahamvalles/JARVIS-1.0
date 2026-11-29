@@ -13,8 +13,8 @@ autor, el Dr. Abraham Valles. No es un servicio público ni tiene otros usuarios
   el texto de esos correos se manda a la API de OpenAI, sin guardarse. Los
   correos que parecen clínicos no se mandan: solo se avisa quién los envió.
 - **Google Calendar.** Consulta, crea y borra eventos en los calendarios que el
-  usuario compartió con la cuenta de servicio del proyecto. Para borrar pide
-  confirmación.
+  usuario compartió con la cuenta de servicio del proyecto. Borra cuando él lo pide,
+  sin confirmación (Google Calendar los guarda 30 días en su Papelera).
 - **WHOOP (solo lectura).** Lee la recuperación, el sueño, los ciclos y el
   esfuerzo para el briefing de la mañana y para preguntas como «¿cómo dormí?».
   No escribe nada en WHOOP. El token de acceso se guarda en Firestore porque

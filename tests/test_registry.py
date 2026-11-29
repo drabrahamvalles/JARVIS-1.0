@@ -14,7 +14,6 @@ def test_builtin_discovery_and_strict_schema():
     schemas = ToolRegistry.discover().schemas
     by_name = {schema["name"]: schema for schema in schemas}
     assert set(by_name) == {
-        "confirmar_borrado_evento",
         "confirmar_envio_correo",
         "consultar_correo",
         "consultar_whoop",
@@ -32,7 +31,7 @@ def test_builtin_discovery_and_strict_schema():
         "obtener_clima",
         "obtener_hora_actual",
         "proponer_correo",
-        "proponer_borrado_evento",
+        "borrar_evento",
         "volver_a_automatico",
         "nombrar_familiar",
         "no_interrumpir",

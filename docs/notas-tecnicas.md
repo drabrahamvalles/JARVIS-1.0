@@ -275,15 +275,11 @@ herramientas:
   31 días. Devuelve hasta 25 eventos ordenados, con la hora convertida a la zona
   activa. Si el mismo evento aparece en dos calendarios compartidos, se muestra
   una vez.
-- `proponer_borrado_evento(evento_ids)`: no borra. Recibe de 1 a 10 eventos,
-  guarda la propuesta en Firestore (`usuarios/{id}/estado/borrado_pendiente`)
-  durante 10 minutos y le pide al modelo que pregunte una sola vez. Si uno de
-  los eventos no existe, no guarda nada.
-- `confirmar_borrado_evento()`: borra todos los eventos propuestos con un solo
-  «sí». Solo borra si la propuesta sigue vigente, se hizo
-  en una petición anterior y el texto actual del usuario es afirmativo («sí»,
-  «bórralo», «adelante») sin negación. Borra con `sendUpdates=none` para que
-  Google no escriba a los invitados.
+- `borrar_evento(evento_ids)`: borra de 1 a 10 eventos en cuanto él lo pide, sin
+  confirmación (lo decidió él el 29/11/2026, después de que el filtro del «sí»
+  rechazara «¿no que la ibas a borrar?»). Primero comprueba todos; si uno no existe
+  o no es válido, no borra ninguno. Borra con `sendUpdates=none` para que Google no
+  escriba a los invitados. Google Calendar los guarda 30 días en su Papelera.
 
 La cuenta de servicio de Cloud Run lee los calendarios que el usuario comparte
 con su correo («Hacer cambios en eventos»). Los identificadores de esos

@@ -21,7 +21,7 @@ en pruebas.
 | 2 | Briefing al apagar la alarma | Validada (26/11/2026) |
 | 2.5 | Captura de pantalla a calendario y recordatorios | Validada (26/11/2026) |
 | 4.1 | Memoria persistente en Firestore | Hecha (26/11/2026) |
-| 4.2 | Calendario: leer, agendar y borrar con confirmación | Validada (27/11/2026): leer, agendar y borrar varios con un «sí» |
+| 4.2 | Calendario: leer, agendar y borrar con confirmación | Validada (27/11/2026). Desde el 29/11/2026 borra sin confirmación, a petición suya |
 | 4.3 | Gmail: leer y enviar con confirmación | Validada (27/11/2026) |
 | 4.4 | Recordatorios por voz | Servidor listo, falta el Atajo |
 | 5 | WHOOP: recuperación y sueño en el briefing | Conectado y validado (27/11/2026); falta la espera en el Atajo BRIEFING |
