@@ -27,6 +27,7 @@ from app.briefing import Briefing, BriefingError
 from app.calendario import CalendarioError, CalendarioNoConfigurado
 from app.context import TimezoneResolver, active_timezone
 from app.gmail import GmailError, GmailNoConfigurado
+from app.llegada import Estimador
 from app.registry import ToolRegistry
 from app.revision_correo import RevisorCorreo, notice_sentence
 from app.revision_whatsapp import LoteWhatsApp, RevisorWhatsApp
@@ -198,6 +199,12 @@ def create_app(
                 app.state.briefing = Briefing(client, app.state.config, personality)
                 app.state.captura = Captura(client, app.state.config, personality)
                 app.state.revisor = RevisorCorreo(client, app.state.config)
+                # Tiempo extra al llegar (estacionarse, caminar, palomitas) para los avisos.
+                app.state.avisos.margin = Estimador(
+                    client,
+                    app.state.config.modelo_rapido,
+                    app.state.config.precios_modelos.get(app.state.config.modelo_rapido),
+                )
             else:
                 logger.warning("OPENAI_API_KEY no configurada; endpoints de OpenAI no disponibles")
             if not app.state.secrets.jarvis_token:

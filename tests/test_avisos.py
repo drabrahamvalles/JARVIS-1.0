@@ -10,6 +10,7 @@ from app import avisos as avisos_module
 from app import calendario, gmail
 from app.avisos import Avisos, distance_m, message_for, plan_for
 from app.calendario import Evento
+from app.llegada import Margen, MargenModelo, clamp, fallback
 from app.storage import LocalStore
 
 ZONE = ZoneInfo("America/Monterrey")
@@ -289,3 +290,101 @@ def test_car_signal_endpoint(client):
     assert client.post("/ubicacion", json={"motivo": "carro"}, headers=AUTH).json() == {"ok": True}
     assert "salida_en" in client.app.state.resolver.store.read_avisos_salida()
     assert client.post("/ubicacion", json={"motivo": "periodica"}, headers=AUTH).status_code == 422
+
+
+# --- Tiempo extra al llegar y «ya llegó» -------------------------------------------------
+
+
+async def test_cinema_counts_parking_and_popcorn(world):
+    store, fake_gmail, build = world
+    calendario.set_calendar(
+        FakeCalendar([event("Cine: Los juegos del hambre", "2026-11-28 21:00", "Cinépolis")])
+    )
+    service, _ = build([20])
+    asked = []
+
+    async def margin(evento, saved, notes):
+        asked.append((evento.titulo, saved))
+        return Margen(22, "el estacionamiento y la fila de palomitas")
+
+    service.margin = margin
+    # 21:00 − 20 de camino − 22 extra = salir 20:18; primer aviso a las 19:58.
+    await tick(service, store, at(19, 50))
+    assert fake_gmail.sent == []
+    await tick(service, store, at(19, 58))
+    assert [body for _, _, body in fake_gmail.sent] == [
+        "Doctor, le recuerdo salir en 15 minutos para su cine: Los juegos del hambre; ya "
+        "conté el estacionamiento y la fila de palomitas."
+    ]
+    await tick(service, store, at(20, 5))
+    assert asked == [("Cine: Los juegos del hambre", False)]  # Se estima una sola vez.
+
+
+async def test_no_departure_alerts_when_he_is_already_there(world):
+    store, fake_gmail, build = world
+    calendario.set_calendar(
+        FakeCalendar([event("Cine: Los juegos del hambre", "2026-11-28 21:00", "Cinépolis")])
+    )
+    service, _ = build([2])
+    for minute in (0, 30):
+        for hour in (19, 20):
+            await tick(service, store, at(hour, minute))
+    await tick(service, store, at(20, 55))
+    assert fake_gmail.sent == []
+    info = next(iter(store.read_avisos_salida()["eventos"].values()))
+    assert "ya_llego" in info
+
+
+async def test_margin_failure_uses_fixed_cushion_and_flights_skip_it(world):
+    store, fake_gmail, build = world
+    service, _ = build([30])
+
+    async def broken(evento, saved, notes):
+        raise RuntimeError("modelo caído")
+
+    service.margin = broken
+    await tick(service, store, at(8))
+    info = next(iter(store.read_avisos_salida()["eventos"].values()))
+    assert info["margen"] == {"minutos": 5, "detalle": ""}
+
+    calendario.set_calendar(FakeCalendar([event("Vuelo MTY → MEX", "2026-11-28 14:00", None)]))
+    called = []
+
+    async def margin(evento, saved, notes):
+        called.append(evento.titulo)
+        return Margen(30, "x")
+
+    service.margin = margin
+    await tick(service, store, at(10, 30))
+    assert called == []
+
+
+def test_margin_is_clamped():
+    raw = MargenModelo(estacionar=90, caminar=-3, antes=40, detalle="  mucho  tráfico. ")
+    assert clamp(raw) == Margen(45, "mucho tráfico")
+    assert clamp(MargenModelo(estacionar=0, caminar=0, antes=0, detalle="nada")) == Margen(0, "")
+    assert fallback(True) == Margen(0, "") and fallback(False) == Margen(5, "")
+
+
+async def test_estimator_sends_event_and_notes_and_clamps():
+    from unittest.mock import AsyncMock
+
+    from app.llegada import Estimador
+
+    parsed = MargenModelo(estacionar=7, caminar=5, antes=10, detalle="la fila de palomitas")
+    parse = AsyncMock(
+        return_value=SimpleNamespace(status="completed", output_parsed=parsed, usage=None)
+    )
+    client = SimpleNamespace(responses=SimpleNamespace(parse=parse))
+    estimate = Estimador(client, "modelo", None)
+    result = await estimate(event("Cine", place="Cinépolis"), False, "- (gusto) palomitas")
+    assert result == Margen(22, "la fila de palomitas")
+    sent = json.loads(parse.call_args.kwargs["input"][0]["content"])
+    assert sent == {
+        "titulo": "Cine",
+        "lugar": "Cinépolis",
+        "lugar_guardado_por_el": False,
+        "lo_que_pidio_recordar": "- (gusto) palomitas",
+    }
+    parse.side_effect = RuntimeError("sin red")
+    assert await estimate(event("Corte"), True, None) == Margen(0, "")

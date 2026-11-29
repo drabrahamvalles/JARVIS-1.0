@@ -6,7 +6,9 @@ El despertador de Cloud Scheduler llama POST /tareas/avisos cada 10 minutos de 4
 1. Hora de llegada: la del evento; en vuelos, 3 h antes si es internacional y 2 h si es
    nacional (aeropuertos de config.yaml).
 2. Hora real de salida = llegada − camino con tráfico (Routes API, con la predicción para
-   la hora de salida). Desde una hora antes de salir se recalcula cada 15 minutos.
+   la hora de salida) − tiempo extra al llegar (estacionarse, caminar, fila de palomitas;
+   ver app/llegada.py). Desde una hora antes de salir se recalcula cada 15 minutos.
+   Si el camino es de 3 minutos o menos, ya llegó: no hay avisos.
 3. Tres avisos cortos: 20 min antes de la hora real («le recuerdo salir en 15 minutos
    al aeropuerto para tomar su vuelo», con 5 de colchón), 5 min antes («ya es hora de
    salir…») y a la hora real, solo si sigue donde estaba («ya va tarde: salga ya…»).
@@ -20,6 +22,7 @@ import logging
 import math
 import re
 import threading
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -29,9 +32,10 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 
 from app.calendario import Evento, get_calendar
+from app.expediente import for_instructions, resolve_place
 from app.expediente import read_all as read_profile
-from app.expediente import resolve_place
 from app.gmail import get_gmail
+from app.llegada import Margen, fallback
 from app.storage import Store
 
 usage_logger = logging.getLogger("jarvis.usage")
@@ -53,6 +57,8 @@ UBICACION_VIEJA = timedelta(hours=12)
 YA_SALIO_METROS = 300
 MAX_CONSULTAS_DIA = 60
 SIN_CAMINO_ANTES = timedelta(minutes=30)
+# Camino de esto o menos: ya está en el lugar.
+YA_LLEGO_MINUTOS = 3
 _IATA = re.compile(r"\b[A-Z]{3}\b")
 # (aviso, minutos antes de la hora real de salida)
 AVISOS = (("aviso_15", 20), ("aviso_hora", 5), ("aviso_tarde", 0))
@@ -108,10 +114,11 @@ def plan_for(event: Evento, start: datetime, airports: dict[str, str]) -> Plan:
     return Plan(start - lead, destination, "al aeropuerto para tomar su vuelo")
 
 
-def message_for(notice: str, plan: Plan) -> str:
+def message_for(notice: str, plan: Plan, detail: str = "") -> str:
     """Avisos cortos: lo justo para saber qué hacer."""
     if notice == "aviso_15":
-        return f"Doctor, le recuerdo salir en 15 minutos {plan.frase}."
+        extra = f"; ya conté {detail}" if detail else ""
+        return f"Doctor, le recuerdo salir en 15 minutos {plan.frase}{extra}."
     if notice == "aviso_hora":
         return f"Doctor, ya es hora de salir {plan.frase}."
     return f"Doctor, ya va tarde: salga ya {plan.frase}."
@@ -174,8 +181,11 @@ class Avisos:
         credentials: Any = None,
         project: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        margin: Callable[[Evento, bool, str | None], Awaitable[Margen]] | None = None,
     ) -> None:
         self.airports = airports
+        # Sin modelo (pruebas o sin llave de OpenAI) no se agrega tiempo extra.
+        self.margin = margin
         self._credentials = credentials
         self._project = project
         self._transport = transport
@@ -269,9 +279,11 @@ class Avisos:
                 here = None
 
         try:
-            places = (await run_in_threadpool(read_profile, store))["lugares"]
+            profile = await run_in_threadpool(read_profile, store)
+            places = profile["lugares"]
+            notes = for_instructions({"datos": profile.get("datos") or []})
         except Exception:
-            places = []
+            places, notes = [], None
         events = await get_calendar().list_events(now.date(), (now + HORIZONTE).date(), zone_name)
         left_at = state.get("salida_en")
         spoken: list[str] = []
@@ -279,7 +291,7 @@ class Avisos:
         for event in events:
             try:
                 calls = await self._handle(
-                    event, zone, now, tracked, places, here, location, left_at, calls, spoken
+                    event, zone, now, tracked, places, here, location, left_at, calls, spoken, notes
                 )
             except Exception as exc:
                 # Un evento que falla no detiene los demás ni borra lo que ya se dijo.
@@ -324,6 +336,7 @@ class Avisos:
         left_at: str | None,
         calls: int,
         spoken: list[str],
+        notes: str | None = None,
     ) -> int:
         """Revisa un evento y dice el aviso que toque. Devuelve las consultas de ruta usadas."""
         start = _start(event, zone)
@@ -338,9 +351,21 @@ class Avisos:
             return calls
         info = tracked.setdefault(f"{event.id}@{event.inicio}", {})
         minutes = info.get("minutos")
+        if "margen" not in info:
+            # Sin lugar (una llamada) no hay dónde estacionarse; vuelos: el anticipo lo cubre.
+            if not plan.destino or "vuelo" in event.titulo.casefold() or self.margin is None:
+                info["margen"] = Margen(0, "").to_dict()
+            else:
+                try:
+                    margin = await self.margin(event, saved is not None, notes)
+                except Exception:
+                    margin = fallback(saved is not None)
+                info["margen"] = margin.to_dict()
+        extra = int((info.get("margen") or {}).get("minutos") or 0)
+        detail = str((info.get("margen") or {}).get("detalle") or "")
 
         if plan.destino and here is not None and not info.get("aviso_tarde"):
-            leave = plan.llegada - timedelta(minutes=minutes) if minutes else None
+            leave = plan.llegada - timedelta(minutes=minutes + extra) if minutes else None
             checked = info.get("calculado_en")
             age = now - datetime.fromisoformat(checked) if checked else None
             watching = leave is not None and leave - now <= VIGILAR_DESDE
@@ -354,21 +379,27 @@ class Avisos:
                     info["calculado_en"] = now.isoformat()
 
         if minutes is None:
-            # Sin lugar, sin ubicación o sin ruta: un solo aviso media hora antes.
-            if plan.llegada - now <= SIN_CAMINO_ANTES and not info.get("aviso_hora"):
+            # Sin lugar, sin ubicación o sin ruta: un solo aviso media hora antes (más el
+            # tiempo extra al llegar).
+            ahead = SIN_CAMINO_ANTES + timedelta(minutes=extra)
+            if plan.llegada - now <= ahead and not info.get("aviso_hora"):
                 await self.speak(message_for("aviso_hora", plan))
                 info["aviso_hora"] = now.isoformat()
                 spoken.append(event.titulo)
             return calls
 
-        leave = plan.llegada - timedelta(minutes=minutes)
+        if minutes <= YA_LLEGO_MINUTOS:
+            # Ya está ahí (o a la vuelta): avisarle que salga no tiene sentido.
+            info.setdefault("ya_llego", now.isoformat())
+            return calls
+        leave = plan.llegada - timedelta(minutes=minutes + extra)
         notice = due_notice(info, leave, now)
         if notice is None:
             return calls
         if notice == "aviso_tarde" and not still_there(info, here, location, left_at):
             info[notice] = "sin_aviso"
             return calls
-        await self.speak(message_for(notice, plan))
+        await self.speak(message_for(notice, plan, detail))
         for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:
             info.setdefault(earlier, now.isoformat())
         if here and "origen" not in info:
