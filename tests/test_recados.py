@@ -57,7 +57,12 @@ class FakeCalendar:
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    for module in ("app.recados", "app.revision_correo", "app.revision_whatsapp"):
+    for module in (
+        "app.recados",
+        "app.revision_correo",
+        "app.revision_whatsapp",
+        "app.tools.no_interrumpir",
+    ):
         monkeypatch.setattr(f"{module}.datetime", Clock)
     monkeypatch.setattr(rutina_module, "datetime", Clock)
     Clock.current = at(28, 16)
