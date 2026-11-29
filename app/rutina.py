@@ -9,7 +9,9 @@ Rutina.run, que decide por la hora qué toca:
 - Sábado de 19:00 a 21:30, si está en casa: pregunta a qué misa y a qué hora irá el
   domingo (una vez por sábado).
 - De 19:00 a 21:30, si está en casa: como mucho una pregunta al día por iniciativa
-  propia, por ejemplo qué es un lugar frecuente que todavía no tiene nombre.
+  propia. Primero, cómo tiene guardados en sus contactos a su mamá, papá, hermanas y
+  novia (para los recados de WhatsApp; cada una se pregunta una sola vez); después, qué
+  es un lugar frecuente que todavía no tiene nombre.
 
 Las preguntas se dicen por el mismo canal que los avisos de salida (correo que el iPhone
 lee en voz alta) y se guardan en el historial de la conversación, así la respuesta del
@@ -27,6 +29,7 @@ from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
 
+from app import personas
 from app.expediente import normalized
 from app.storage import Store
 
@@ -166,11 +169,15 @@ class Rutina:
             state["pregunta_el"] = today
             done.append("misa")
         elif evening and at_home and state.get("pregunta_el") != today:
-            question = self._next_question(state, named)
+            family = await run_in_threadpool(personas.read, store)
+            question = self._family_question(state, family) or self._next_question(state, named)
             if question:
                 await self._ask(store, question["texto"])
                 state["pregunta_el"] = today
                 state["pregunta_pendiente"] = question
+                if question.get("familia"):
+                    asked = list(state.get("familia_preguntada") or [])
+                    state["familia_preguntada"] = asked + [question["familia"]]
                 done.append("pregunta")
 
         await run_in_threadpool(store.write_rutina, state)
@@ -228,6 +235,15 @@ class Rutina:
             {k: place[k] for k in ("lat", "lon", "dias", "desde", "hasta", "noche", "puntos")}
             for place in unnamed[:5]
         ]
+
+    def _family_question(
+        self, state: dict[str, Any], family: dict[str, list[str]]
+    ) -> dict[str, Any] | None:
+        asked = set(state.get("familia_preguntada") or [])
+        for relation in personas.missing(family):
+            if relation not in asked:
+                return {"texto": personas.PREGUNTAS[relation], "familia": relation}
+        return None
 
     def _next_question(
         self, state: dict[str, Any], named: list[dict[str, Any]]

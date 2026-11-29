@@ -4,6 +4,7 @@ import secrets as secure
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -19,7 +20,7 @@ from openai import (
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app import salud
+from app import recados, salud
 from app.avisos import Avisos
 from app.brain import Brain, BrainError
 from app.briefing import Briefing, BriefingError
@@ -37,6 +38,8 @@ from app.schemas import (
     BriefingResponse,
     CapturaRequest,
     CapturaResponse,
+    DisponibilidadRequest,
+    RecadosResultadoRequest,
     UbicacionRequest,
     WhoopRequest,
     WhoopResponse,
@@ -70,6 +73,20 @@ def append_location_log(store, location: dict) -> None:
             return
     points.append({k: location[k] for k in ("lat", "lon", "en")})
     store.write_ubicaciones({"puntos": points[-1000:]})
+
+
+async def deliver_now(request: Request, context) -> None:
+    """Intenta dar los recados ya (al subir al carro o ponerse los AirPods). Si falla, el
+    despertador lo vuelve a intentar en 10 minutos."""
+    if context.store is None:
+        return
+    zone, _ = active_timezone(context)
+    service = request.app.state.avisos
+    try:
+        async with asyncio.timeout(30):
+            await recados.deliver(context.store, zone, service.speak, service.notify)
+    except Exception as exc:
+        logger.warning("recados_failed kind=%s", type(exc).__name__)
 
 
 def mark_departure(store) -> None:
@@ -360,7 +377,56 @@ def create_app(
             await remember_location(context)
         if payload.motivo == "carro" and context.store is not None:
             await run_in_threadpool(mark_departure, context.store)
+            # En el carro es buen momento para los recados pendientes.
+            await deliver_now(request, context)
         return {"ok": True}
+
+    @application.post("/disponibilidad", dependencies=[Depends(require_token)])
+    async def disponibilidad(payload: DisponibilidadRequest, request: Request) -> dict:
+        """Atajos: modo Concentración (no interrumpir) y AirPods (buen momento)."""
+        context = await run_in_threadpool(
+            request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
+        )
+        if context.store is None:
+            raise HTTPException(503, "Sin almacenamiento")
+        zone, _ = active_timezone(context)
+        now = datetime.now(UTC).astimezone(ZoneInfo(zone))
+        await run_in_threadpool(
+            recados.update_availability, context.store, payload.model_dump(), now
+        )
+        if payload.audifonos:
+            await deliver_now(request, context)
+        return {"ok": True}
+
+    @application.get("/recados", dependencies=[Depends(require_token)])
+    async def recados_pendientes(request: Request) -> dict:
+        """La Mac pide los recados que puede intentar decir (solo mientras él la usa)."""
+        context = await run_in_threadpool(
+            request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
+        )
+        if context.store is None:
+            raise HTTPException(503, "Sin almacenamiento")
+        zone, _ = active_timezone(context)
+        items = await run_in_threadpool(recados.pending_for_mac, context.store, zone)
+        texto = recados.speech([item["texto"] for item in items]) if items else None
+        return {"recados": items, "texto": texto}
+
+    @application.post("/recados/resultado", dependencies=[Depends(require_token)])
+    async def recados_resultado(payload: RecadosResultadoRequest, request: Request) -> dict:
+        context = await run_in_threadpool(
+            request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
+        )
+        if context.store is None:
+            raise HTTPException(503, "Sin almacenamiento")
+        zone, _ = active_timezone(context)
+        try:
+            count = await recados.record_result(
+                context.store, zone, payload.ids, payload.resultado, request.app.state.avisos.notify
+            )
+        except (GmailNoConfigurado, GmailError, httpx.HTTPError) as exc:
+            logger.warning("recados_resultado_failed kind=%s", type(exc).__name__)
+            raise HTTPException(502, "No fue posible avisar") from None
+        return {"ok": True, "recados": count}
 
     @application.post("/tareas/avisos", dependencies=[Depends(require_token)])
     async def avisos(request: Request) -> dict:
@@ -377,6 +443,10 @@ def create_app(
                 result = await service.run(context.store, zone)
                 # Aprender lugares y hacer preguntas por iniciativa propia (según la hora).
                 result.update(await Rutina(service.speak).run(context.store, zone))
+                # Recados de WhatsApp: decirlos si es buen momento.
+                result.update(
+                    await recados.deliver(context.store, zone, service.speak, service.notify)
+                )
         except (CalendarioNoConfigurado, GmailNoConfigurado):
             return {"hablados": []}
         except (CalendarioError, GmailError, TimeoutError, httpx.HTTPError) as exc:

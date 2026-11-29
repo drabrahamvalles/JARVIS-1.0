@@ -34,6 +34,9 @@ def test_builtin_discovery_and_strict_schema():
         "proponer_correo",
         "proponer_borrado_evento",
         "volver_a_automatico",
+        "nombrar_familiar",
+        "no_interrumpir",
+        "recado_escuchado",
     }
     for schema in schemas:
         assert schema["strict"] is True

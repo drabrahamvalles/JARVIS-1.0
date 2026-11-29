@@ -50,6 +50,8 @@ class Store(Protocol):
     def write_ubicacion(self, location: dict) -> None: ...
     def write_correo_revision(self, state: dict) -> None: ...
     def write_whoop_token(self, token: dict) -> None: ...
+    def read_estado(self, name: str) -> dict | None: ...
+    def write_estado(self, name: str, data: dict) -> None: ...
 
 
 def _unexpired(turns: list[dict], user_id: str, now: datetime) -> list[dict]:
@@ -65,6 +67,15 @@ def _messages(turns: list[dict]) -> list[dict[str, str]]:
             {"role": "assistant", "content": turn["respuesta"]},
         )
     ]
+
+
+# Documentos de estado genéricos (usuarios/{id}/estado/{nombre}).
+ESTADOS = ("recados", "personas", "disponibilidad")
+
+
+def _check_estado(name: str) -> None:
+    if name not in ESTADOS:
+        raise ValueError(f"Estado desconocido: {name}")
 
 
 class LocalStore:
@@ -224,6 +235,17 @@ class LocalStore:
     def write_ubicaciones(self, log: dict) -> None:
         timezone_state.write_json_atomically(
             self.ubicaciones_path, {"usuario_id": self.user_id, **log}
+        )
+
+    def read_estado(self, name: str) -> dict | None:
+        _check_estado(name)
+        data = self._read_owned(self.history_path.parent / f"{name}.json")
+        return {k: v for k, v in data.items() if k != "usuario_id"} if data else None
+
+    def write_estado(self, name: str, data: dict) -> None:
+        _check_estado(name)
+        timezone_state.write_json_atomically(
+            self.history_path.parent / f"{name}.json", {"usuario_id": self.user_id, **data}
         )
 
 
@@ -390,6 +412,15 @@ class FirestoreStore:
 
     def write_ubicaciones(self, log: dict) -> None:
         self._write_state("ubicaciones", log)
+
+    def read_estado(self, name: str) -> dict | None:
+        _check_estado(name)
+        data = self._read_state(name)
+        return {k: v for k, v in data.items() if k != "usuario_id"} if data else None
+
+    def write_estado(self, name: str, data: dict) -> None:
+        _check_estado(name)
+        self._write_state(name, data)
 
 
 def build_store(env: dict[str, str]) -> Store:

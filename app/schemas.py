@@ -173,3 +173,23 @@ class CapturaResponse(BaseModel):
     lugar: str | None
     notas: str | None
     respuesta: str
+
+
+class DisponibilidadRequest(BaseModel):
+    """Atajos del iPhone: modo Concentración activado o desactivado, AirPods conectados."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    concentracion: bool | None = None
+    audifonos: bool | None = None
+
+
+class RecadosResultadoRequest(BaseModel):
+    """La Mac reporta qué pasó con los recados que pidió."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[str, Field(min_length=1, max_length=16)]] = Field(
+        min_length=1, max_length=10
+    )
+    resultado: Literal["hablado", "escuchado", "ocupado"]

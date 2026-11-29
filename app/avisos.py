@@ -242,6 +242,15 @@ class Avisos:
             self._own_address = await gmail.own_address()
         await gmail.send([self._own_address], ASUNTO, text)
 
+    async def notify(self, text: str) -> None:
+        """Aviso en silencio: otro asunto, que el iPhone no lee en voz alta (solo notifica)."""
+        from app.recados import ASUNTO_URGENTE
+
+        gmail = get_gmail()
+        if self._own_address is None:
+            self._own_address = await gmail.own_address()
+        await gmail.send([self._own_address], ASUNTO_URGENTE, text)
+
     async def run(self, store: Store, zone_name: str) -> dict[str, Any]:
         zone = ZoneInfo(zone_name)
         now = datetime.now(zone)

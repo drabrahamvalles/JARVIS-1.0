@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from openai import AsyncOpenAI
 from starlette.concurrency import run_in_threadpool
 
+from app import personas
 from app.context import ToolContext, active_timezone
 from app.expediente import for_instructions, read_all
 from app.registry import ToolRegistry
@@ -161,7 +162,11 @@ class Brain:
                 try:
                     async with asyncio.timeout(STORAGE_TIMEOUT):
                         profile = await run_in_threadpool(read_all, self.store)
-                    context = replace(context, expediente=for_instructions(profile))
+                        family = await run_in_threadpool(personas.read, self.store)
+                    summary = [for_instructions(profile), personas.for_instructions(family)]
+                    context = replace(
+                        context, expediente="\n".join(part for part in summary if part) or None
+                    )
                 except Exception as exc:
                     logger.warning(
                         "storage_failed operation=profile_read kind=%s", type(exc).__name__
@@ -328,6 +333,15 @@ class Brain:
             "cuándo salir.»."
             "\nRecordatorios: si el usuario pide «recuérdame…», llama crear_recordatorio una vez "
             "y responde «Listo, Dr. Valles. Se lo recuerdo …» con el día y la hora."
+            "\nFamilia y recados: si JARVIS le preguntó cómo tiene guardado a un familiar en sus "
+            "contactos y él lo dice, llama nombrar_familiar (hermana con todas sus hermanas) y "
+            "responde «Anotado, Dr. Valles.». Si en el historial JARVIS acaba de dar un recado "
+            "(«Doctor, un recado: … ¿Me escuchó?») y él contesta que sí o comenta el plan, llama "
+            "recado_escuchado; si pide que se lo repitas, repítelo. Tú no puedes contestar en "
+            "WhatsApp: si quiere responder, dile que lo haga él. Si pide que no lo interrumpas "
+            "(«no me interrumpas hasta las 10», «estoy con amigos»), llama no_interrumpir con "
+            "la hora; si no dice hasta cuándo, pregúntale. «Ya puedes avisarme»: no_interrumpir "
+            "con null."
         )
         if context.expediente:
             result += (

@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from app import personas
 from app import rutina as rutina_module
 from app.avisos import _waypoint
 from app.context import ToolContext
@@ -88,6 +89,9 @@ def here(store, place, when):
 
 async def test_learns_asks_and_names_places(world):
     store, spoken, routine = world
+    # La familia ya se conoce: las preguntas de la tarde son de lugares.
+    for relation in ("mamá", "papá", "hermana", "novia"):
+        personas.save(store, relation, [f"Contacto {relation}"])
     Clock.current = at(27, 22, 5)
     assert (await routine.run(store, "America/Monterrey"))["rutina"] == ["aprendio"]
     assert len(store.read_rutina()["sin_nombre"]) == 2

@@ -100,7 +100,8 @@ async def test_schedules_and_hides_names_and_clinical_chats(setup):
     sent = parse.call_args.kwargs["input"][0]["content"]
     # Ni el nombre del chat ni el chat clínico llegan al modelo.
     assert "Mamá" not in sent and "Juan" not in sent and "laboratorio" not in sent
-    assert "Otra persona: Mañana nos juntamos con tu abuela" in sent
+    # Sin autor (lector viejo o número no guardado): sin nombre ni número.
+    assert "Alguien (número no guardado): Mañana nos juntamos con tu abuela" in sent
     assert "¿Vienes?" in sent  # El contexto sí viaja, anónimo.
     notices = context.store.read_correo_revision()["avisos"]
     assert notice_sentence(notices) == (
@@ -111,7 +112,7 @@ async def test_schedules_and_hides_names_and_clinical_chats(setup):
     # La segunda vez los mismos mensajes ya están procesados.
     parse.reset_mock()
     again = await service.revisar(batch(), context)
-    assert again == {"chats": 0, "clinicos": 0, "agregados": []}
+    assert again == {"chats": 0, "clinicos": 0, "agregados": [], "invitaciones": 0}
     parse.assert_not_called()
 
 

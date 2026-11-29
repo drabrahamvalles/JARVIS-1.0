@@ -195,6 +195,7 @@ class RevisorCorreo:
         now: datetime,
         zone_name: str,
         instructions: str | None = None,
+        text_format: type[Extraccion] = Extraccion,
     ) -> Extraccion:
         started_at = time.perf_counter()
         usage = TokenUsage()
@@ -218,7 +219,7 @@ class RevisorCorreo:
                 model=self.config.modelo_captura,
                 instructions=instructions or INSTRUCCIONES,
                 input=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-                text_format=Extraccion,
+                text_format=text_format,
                 reasoning={"mode": "standard", "effort": "low"},
                 max_output_tokens=self.config.max_output_tokens_captura,
                 store=False,
@@ -317,6 +318,12 @@ def notice_sentence(notices: list[dict[str, str]]) -> str | None:
         if extra > 0:
             text += f" y {extra} más"
         sentences.append(f"{label} agregué a su calendario: {text}.")
+    pending = [item for item in notices if item.get("tipo") == "recado"]
+    if pending:
+        parts = [
+            f"{item['frase'].rstrip(' .')} {_spoken_when(item['inicio'])}" for item in pending[:3]
+        ]
+        sentences.append("Recados que no alcancé a darle: " + "; ".join(parts) + ".")
     if clinical:
         senders = list(dict.fromkeys(item["de"] for item in clinical))[:3]
         who = " y de ".join(senders) if len(senders) <= 2 else ", de ".join(senders)
