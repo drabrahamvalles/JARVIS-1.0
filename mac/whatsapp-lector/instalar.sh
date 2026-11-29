@@ -23,7 +23,14 @@ fi
 
 # El token va al Llavero, nunca a un archivo.
 token="$(gcloud secrets versions access latest --secret=JARVIS_TOKEN --project="$project")"
-security add-generic-password -U -s jarvis -a token -w "$token" >/dev/null
+# Se vuelve a crear para que este programa (y el oído, si está en esta Mac) lo lean sin
+# preguntar.
+set -- -T "$bin"
+if [ -x "$HOME/.jarvis/JarvisOido.app/Contents/MacOS/jarvis-oido" ]; then
+    set -- "$@" -T "$HOME/.jarvis/JarvisOido.app/Contents/MacOS/jarvis-oido"
+fi
+security delete-generic-password -s jarvis -a token >/dev/null 2>&1 || true
+security add-generic-password -s jarvis -a token -w "$token" "$@" >/dev/null
 unset token
 
 plist="$HOME/Library/LaunchAgents/com.jarvis.whatsapp.plist"
@@ -34,12 +41,9 @@ cat > "$plist" <<PLIST
 <dict>
     <key>Label</key><string>com.jarvis.whatsapp</string>
     <key>ProgramArguments</key><array><string>$bin</string></array>
-    <key>StartCalendarInterval</key>
-    <array>
-        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>0</integer></dict>
-        <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer></dict>
-    </array>
+    <!-- Cada 30 minutos (si la Mac estaba dormida, corre al despertar). -->
+    <key>StartInterval</key><integer>1800</integer>
+    <key>RunAtLoad</key><true/>
     <key>StandardOutPath</key><string>$HOME/.jarvis/whatsapp.log</string>
     <key>StandardErrorPath</key><string>$HOME/.jarvis/whatsapp.log</string>
 </dict>

@@ -6,15 +6,23 @@ de bloqueo y no cuesta nada.
 
 ## Qué hace
 
-1. A las 6:00, 15:00 y 21:00 (launchd; si la Mac estaba dormida, corre al despertar)
-   copia el archivo a una carpeta temporal y lee los mensajes nuevos.
+1. Cada 30 minutos (launchd; si la Mac estaba dormida, corre al despertar) copia el
+   archivo a una carpeta temporal y lee los mensajes nuevos.
 2. Salta los chats de `excluir` en `~/.jarvis/whatsapp.json` (por ejemplo, chats de
    pacientes).
 3. Se queda solo con los mensajes que mencionan una fecha u hora («mañana», «el
    jueves», «a las 7», «19:00») y les agrega hasta 3 mensajes anteriores y 2
    posteriores del mismo chat como contexto. Lo demás no sale de la Mac.
-4. Lo manda a `POST /whatsapp/mensajes`. El servidor salta lo clínico, quita los
-   nombres de los chats antes de mandar nada al modelo, agenda y lo dice en el briefing.
+4. De cada mensaje agrega el autor **solo si su número está guardado en Contactos**
+   (compara los últimos 10 dígitos con la copia local de Contactos de la Mac) y, en
+   grupos, el nombre del grupo. Un número no guardado va sin nombre ni número. El nombre
+   de un chat individual no sale de la Mac.
+5. Lo manda a `POST /whatsapp/mensajes`. El servidor salta lo clínico, traduce a los
+   familiares conocidos («su mamá»), agenda lo que él aceptó y guarda las invitaciones
+   sin contestar como recados.
+
+Si WhatsApp identifica a un autor de grupo con un código «@lid» en lugar de su teléfono,
+no se puede comparar con Contactos y ese autor va como «alguien».
 
 ## Instalar
 
@@ -23,8 +31,9 @@ de bloqueo y no cuesta nada.
 3. `mac/whatsapp-lector/instalar.sh '<PROYECTO>' '<URL_CLOUD_RUN>'`
 4. Configuración del Sistema → Privacidad y seguridad → **Acceso total al disco** →
    **+** → `~/.jarvis/bin/whatsapp-lector` (Cmd+Shift+G y pega la ruta).
-5. Prueba: `~/.jarvis/bin/whatsapp-lector --revisar`. Solo muestra las tablas y los
-   conteos; no manda nada.
+5. Prueba: `~/.jarvis/bin/whatsapp-lector --revisar`. Solo muestra las tablas, los
+   conteos, cuántos autores de grupo tienen teléfono y cuántos contactos con teléfono
+   hay; no manda nada ni muestra nombres.
 
 ## Datos
 
