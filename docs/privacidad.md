@@ -24,14 +24,27 @@ autor, el Dr. Abraham Valles. No es un servicio público ni tiene otros usuarios
   a Google Maps el tiempo de camino.
 - **WhatsApp.** Un programa en una Mac del usuario lee el archivo local de WhatsApp
   (sin conectarse a WhatsApp). Solo salen de la Mac los mensajes que mencionan fecha u
-  hora, con algo de contexto, y nunca los chats que él excluya. Al modelo le llegan sin
-  nombres de chat; si parecen clínicos, no le llegan.
+  hora, con algo de contexto, y nunca los chats que él excluya. Al modelo le llega el
+  nombre del autor solo si su número está guardado en los Contactos del usuario (y si es
+  un familiar conocido, como «su mamá»); un número no guardado llega como «alguien», sin
+  nombre ni número. Si un chat parece clínico, no le llega al modelo.
+- **Recados.** Las invitaciones de WhatsApp que el usuario no ha contestado se guardan
+  hasta que él dice que las escuchó o hasta que pasa la fecha. Para decidir cuándo
+  decírselas, JARVIS usa su calendario, su ubicación y si tiene activado un modo
+  Concentración. Las urgentes, si está ocupado, le llegan como correo a su propia cuenta
+  («JARVIS urgente»), sin voz.
+- **Familia.** Cómo tiene guardados en sus contactos a su mamá, papá, hermanas y novia,
+  solo para decir «su mamá» en los recados.
 - **Historial de ubicación.** Para aprender los lugares frecuentes, JARVIS guarda
   la ubicación del iPhone unas cuantas veces al día durante 60 días y después la
   borra sola. Solo se usa para los patrones y los avisos de salida.
 - **Expediente.** Lo que el usuario le pide recordar (rutinas, personas, lugares
   frecuentes) se guarda en Firestore y se le pasa al modelo en cada pregunta para
   personalizar las respuestas. Él puede consultarlo y borrar cualquier dato.
+- **Micrófono de la Mac («Hey JARVIS»).** Un programa en la Mac escucha el micrófono y
+  convierte la voz en texto dentro de la propia Mac, sin mandar el audio a ningún lado.
+  Solo cuando oye «Jarvis» manda al servidor el texto de lo que se dijo después. No guarda
+  audio ni transcripciones.
 - **Avisos de voz.** Los avisos de salida son correos de JARVIS a la propia
   cuenta del usuario («Aviso de JARVIS»), que un Atajo del iPhone lee en voz
   alta. No salen a nadie más.

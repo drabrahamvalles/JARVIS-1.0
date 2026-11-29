@@ -48,3 +48,31 @@ Atajos → **Ubicación exacta** encendida.
 Atajos → Automatización → **+** → **CarPlay** → **Se conecta** → **Ejecutar
 inmediatamente**. Acción: **Obtener contenido de URL** → `POST /ubicacion` con el token
 y el cuerpo `{"motivo": "carro"}`. Con eso JARVIS ya no le dice «ya va tarde».
+
+## 4. Modos de Concentración (para que JARVIS no interrumpa)
+
+Cuando hay un modo Concentración activo, JARVIS no da recados en voz alta. Si uno es
+urgente (el plan es en menos de 2 horas), solo manda la notificación «JARVIS urgente».
+
+Hacer dos automatizaciones por cada modo que uses (Trabajo, No molestar, Personal…):
+
+1. Atajos → **Automatización** → **+** → **Concentración** → elige el modo → **Al
+   activarse** → **Ejecutar inmediatamente**.
+2. Acción: **Obtener contenido de URL** → `POST https://<URL_CLOUD_RUN>/disponibilidad`,
+   encabezado `Authorization: Bearer <JARVIS_TOKEN>`, cuerpo JSON
+   `{"concentracion": true}`.
+3. Repite con **Al desactivarse** y el cuerpo `{"concentracion": false}`.
+
+## 5. Al ponerse los AirPods (buen momento para los recados)
+
+Atajos → **Automatización** → **+** → **Bluetooth** → tus AirPods → **Se conecta** →
+**Ejecutar inmediatamente**. Acción: **Obtener contenido de URL** → `POST
+/disponibilidad` con el token y el cuerpo `{"audifonos": true}`. Si hay recados
+pendientes, JARVIS los dice en ese momento (solo los oye él).
+
+## 6. Notificación «JARVIS urgente»
+
+No hay que hacer otro Atajo: es un correo normal que la automatización del punto 1 no lee
+(su asunto no dice «Aviso de JARVIS»). Solo revisa que la app **Mail** tenga las
+notificaciones activadas para la cuenta de Gmail de JARVIS (Configuración → Notificaciones
+→ Mail).

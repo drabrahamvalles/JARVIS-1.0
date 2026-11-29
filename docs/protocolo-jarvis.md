@@ -30,7 +30,7 @@ en pruebas.
 | 5.3 | WhatsApp: lector en Mac siempre prendida | Servidor y lector construidos (28/11/2026); falta instalarlo en la Mac vieja |
 | 5.4 | Aprender lugares y patrones por ubicación; preguntas por iniciativa propia (misa del domingo) | Construida (28/11/2026); faltan los Atajos de ubicación y de respuesta |
 | 3 | Avisos de salida en voz con tráfico real (Routes API) | Construida (27/11/2026); falta el Atajo de voz |
-| 6 | Voz propia, panel web, conversación con interrupción, "Hey Jarvis" en la Mac | Pendiente |
+| 6 | Voz propia, panel web, conversación con interrupción, "Hey Jarvis" en la Mac | En curso: "Hey Jarvis" en la Mac (mac/oido) |
 | 7 | FRIDAY: agente en la Mac que ejecuta tareas | Pendiente |
 | 8 | WhatsApp con capturas y borradores | Pendiente |
 | 9 | Cuarto y consultorio | Pendiente |
@@ -83,6 +83,14 @@ costo mensual, así que necesita mi aprobación (regla de AGENTS.md).
   advertencia una vez y el permiso no vence cada 7 días. Lee y envía; enviar
   exige que JARVIS me lea el borrador y que yo diga «sí» en otro mensaje.
 - Voz: Siri Voz 2 por ahora. La voz propia llega en la fase 6.
+
+## Recados de WhatsApp (28/11/2026)
+
+Invitaciones de WhatsApp sin contestar → recado por voz en buen momento, con «¿Me
+escuchó?». Servidor listo; falta en la Mac: lector con Contactos cada 30 minutos y oído
+que escucha 15–25 s antes de hablar (sin transcribir). Atajos manuales: modos de
+Concentración y AirPods (docs/atajos/avisos-de-voz.md, puntos 4 y 5). Detalle técnico
+en docs/notas-tecnicas.md.
 
 ## Pendientes con fecha
 

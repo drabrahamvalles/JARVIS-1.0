@@ -511,3 +511,28 @@ fecha usa 09:00; una hora pasada se rechaza) y `/ask` devuelve dos campos extra:
 Sin recordatorio, `/ask` solo devuelve `respuesta`. Sin hora, falta
 `recordatorio_alerta`. El servidor no toca Recordatorios: el Atajo JARVIS los
 crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
+
+## Recados de WhatsApp (28/11/2026)
+
+- `app/revision_whatsapp.py`: el modelo devuelve `eventos` (compromisos que él aceptó; se
+  agendan) e `invitaciones` (planes que no ha contestado; se vuelven recados). Los autores
+  se traducen antes del modelo con `app/personas.py`: familiar conocido → «Su mamá»,
+  contacto guardado → su nombre, sin autor → «Alguien (número no guardado)». El lector
+  viejo (sin `autor` ni `grupo`) sigue funcionando: todo llega como «alguien».
+- `app/recados.py`: cola en `estado/recados` (máximo 20). `deliver()` corre en
+  /tareas/avisos (cada 10 min), al llegar `motivo: carro` y al conectar los AirPods.
+  - Ocupado si: «no interrumpir» vigente, modo Concentración (vigente 12 h), la Mac oyó una
+    conversación (15 min), fuera de 7:00–22:30, evento en curso, en el consultorio
+    (ubicación de menos de 2 h a menos de 200 m de un lugar llamado consultorio, trabajo,
+    hospital o clínica), o el calendario no respondió.
+  - Seguro (gana contra evento y consultorio, no contra Concentración): carro o AirPods en
+    los últimos 30 min.
+  - Libre o seguro: lo dice (hasta 3 juntos) con «¿Me escuchó?», queda en el historial y
+    el «sí» llama `recado_escuchado`. Reintento cada 30 min, máximo 3; luego al briefing.
+  - Ocupado y urgente (menos de 2 h, o día completo después de las 9:00): un solo correo
+    «JARVIS urgente», que el Atajo no lee en voz alta.
+- La Mac: `GET /recados` (marca `mac_en_uso_en`; durante 15 min el iPhone no habla) y
+  `POST /recados/resultado` con `hablado`, `escuchado` u `ocupado`.
+- Herramientas: `nombrar_familiar`, `recado_escuchado`, `no_interrumpir` (máximo 12 h).
+- La rutina pregunta una vez cada familiar que falte (mamá, papá, hermanas, novia), antes
+  que los lugares sin nombre.
