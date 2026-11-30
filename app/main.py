@@ -260,10 +260,14 @@ def create_app(
                 await remember_location(context)
                 answer = await brain.ask(payload, context)
             reminder = context.acciones[-1] if context.acciones else {}
+            outcome = None
+            if context.resultados:
+                outcome = "hecha" if all(ok for _, ok in context.resultados) else "fallo"
             return AskResponse(
                 respuesta=answer,
                 recordatorio_titulo=reminder.get("titulo"),
                 recordatorio_alerta=reminder.get("alerta"),
+                accion=outcome,
             )
         except (APITimeoutError, TimeoutError):
             raise HTTPException(504, "OpenAI tardó demasiado en responder") from None

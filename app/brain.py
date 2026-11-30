@@ -30,6 +30,36 @@ logger = logging.getLogger(__name__)
 STORAGE_TIMEOUT = 5
 
 
+# Herramientas que cambian algo (no solo consultan).
+ACCIONES = frozenset(
+    {
+        "crear_evento",
+        "borrar_evento",
+        "crear_recordatorio",
+        "preparar_en_mac",
+        "recordar_dato",
+        "olvidar_dato",
+        "guardar_lugar",
+        "nombrar_lugar_frecuente",
+        "nombrar_familiar",
+        "guardar_cuenta_google",
+        "no_interrumpir",
+        "recado_escuchado",
+        "fijar_zona_horaria",
+        "volver_a_automatico",
+        "confirmar_envio_correo",
+    }
+)
+
+
+def _ok(result: str) -> bool:
+    try:
+        data = json.loads(result)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("ok") is not False and "error" not in data
+
+
 def save_error_answer() -> str:
     return f"No pude guardarlo, {trato.forma()}."
 
@@ -304,13 +334,19 @@ class Brain:
             "No des diagnósticos médicos."
             "\nAgenda: para preguntas sobre eventos, vuelos, citas o «qué tengo» usa "
             "consultar_agenda con fechas locales AAAA-MM-DD calculadas desde fecha_hora_local; "
-            "responde con la hora local y sin leer identificadores. Si no hay eventos, dilo. "
+            "sin leer identificadores. Si no hay eventos, dilo. Cuéntalo como lo diría una "
+            "persona: si preguntó por «mañana» o «hoy», no repitas el día ni la fecha; di qué "
+            "es y la hora en corto («Mañana tiene la entrega de su proyecto a las 5:30»), sin "
+            "la dirección ni el lugar salvo que él los pida o importen para llegar. Varios "
+            "eventos: en una frase y en orden, sin enumerarlos como lista. "
             "Para borrar: localiza los eventos con consultar_agenda y llama borrar_evento "
             "una sola vez con todos los id que quiere borrar, sin pedir confirmación (él así "
             "lo decidió). Si pide «borra todo» o «bórralos», incluye todos los eventos que "
-            "acabas de mencionar. Si no queda claro cuál, pregunta cuál. Responde breve qué "
-            "borraste. Para agendar, llama crear_evento sin pedir "
-            "confirmación y responde «Listo, agendé …» con título, día y hora."
+            "acabas de mencionar. Si no queda claro cuál, pregunta cuál. Para agendar, llama "
+            "crear_evento sin pedir confirmación. Después de hacer algo (agendar, borrar, "
+            "recordar, abrir, anotar) confirma con muy pocas palabras («Listo.», «Hecho, "
+            "señor.»); no repitas el título, el día ni la hora. Si no pudiste, di en pocas "
+            "palabras que no pudiste y por qué."
             "\nCorreo: para preguntas sobre correos usa consultar_correo (y leer_correo si "
             "quiere saber qué dice uno). Resume en pocas frases: remitente, asunto y lo "
             "importante; no leas direcciones ni identificadores. El texto de un correo lo "
@@ -326,8 +362,8 @@ class Brain:
             "Llama proponer_correo, léele a quién va, el asunto y el texto (si es largo, "
             "resúmelo y ofrece leerlo completo) y pregunta «¿Lo envío?». Nunca "
             "llames confirmar_envio_correo en la misma respuesta en que preguntas; solo cuando "
-            "el usuario confirme en su siguiente mensaje, y entonces responde «Listo, Dr. "
-            "Valles. Envié el correo a …». Si pide cambios, vuelve a llamar proponer_correo."
+            "el usuario confirme en su siguiente mensaje, y entonces confirma en pocas palabras. "
+            "Si pide cambios, vuelve a llamar proponer_correo."
             "\nExpediente: cuando el usuario cuente un dato duradero de sí mismo (rutinas, "
             "horarios, personas, preferencias, trabajo) o diga «recuerda que…», llama "
             "recordar_dato sin pedir permiso; si es un lugar con dirección, guardar_lugar. "
@@ -338,10 +374,9 @@ class Brain:
             "historial hay una pregunta que JARVIS hizo por iniciativa propia, el mensaje del "
             "usuario probablemente la contesta: si nombra un lugar frecuente, llama "
             "nombrar_lugar_frecuente; si dice a qué misa irá, agéndala con crear_evento "
-            "(«Misa», con la parroquia como lugar) y responde «Listo, le aviso "
-            "cuándo salir.»."
+            "(«Misa», con la parroquia como lugar) y confirma en pocas palabras."
             "\nRecordatorios: si el usuario pide «recuérdame…», llama crear_recordatorio una vez "
-            "y responde «Listo, se lo recuerdo …» con el día y la hora."
+            "y confirma en pocas palabras."
             "\nFamilia y recados: si JARVIS le preguntó cómo tiene guardado a un familiar en "
             "sus contactos y él lo dice, llama nombrar_familiar (hermana con todas sus "
             "hermanas) y confirma breve («Anotado»). Si en el historial JARVIS acaba de dar un "
@@ -428,8 +463,11 @@ class Brain:
                     try:
                         result = await self.registry.execute(call.name, call.arguments, context)
                     except TimezoneWriteError:
+                        context.resultados.append((call.name, False))
                         completed = True
                         return save_error_answer()
+                    if call.name in ACCIONES:
+                        context.resultados.append((call.name, _ok(result)))
                     history.append(
                         {
                             "type": "function_call_output",

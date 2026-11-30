@@ -50,6 +50,9 @@ class ToolContext:
     texto_usuario: str = field(default="", repr=False)
     # Acciones que el Atajo debe ejecutar en el iPhone (por ahora, recordatorios).
     acciones: list[dict[str, str | None]] = field(default_factory=list, repr=False, compare=False)
+    # Resultado de cada herramienta que HACE algo (agendar, borrar, abrir…): (nombre, ok).
+    # La Mac lo usa para callar si salió bien y avisar solo si falló.
+    resultados: list[tuple[str, bool]] = field(default_factory=list, repr=False, compare=False)
     # Resumen del expediente del usuario para las instrucciones del modelo.
     expediente: str | None = field(default=None, repr=False, compare=False)
 

@@ -24,6 +24,9 @@ class AskResponse(BaseModel):
     # Si JARVIS decidió crear un recordatorio, el Atajo lo guarda en Recordatorios del iPhone.
     recordatorio_titulo: str | None = None
     recordatorio_alerta: str | None = None
+    # «hecha» si todas las acciones salieron bien, «fallo» si alguna falló; None si solo
+    # contestó una pregunta. La Mac calla cuando es «hecha» (ya dijo «Claro, yo me encargo»).
+    accion: Literal["hecha", "fallo"] | None = None
 
 
 BriefingItem = Annotated[str, Field(min_length=1, max_length=1000, strict=True)]

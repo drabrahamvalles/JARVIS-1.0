@@ -389,3 +389,35 @@ async def test_tool_loop_is_bounded_and_logs_once(config, caplog):
     records = [record for record in caplog.records if record.name == "jarvis.usage"]
     assert len(records) == 1
     assert "estado=error" in records[0].getMessage()
+
+
+async def test_actions_record_whether_they_worked(config):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from app.brain import Brain, _ok
+    from app.registry import ToolRegistry
+    from app.schemas import AskRequest
+
+    registry = ToolRegistry.discover()
+    outputs = {
+        "crear_evento": {"ok": True},
+        "borrar_evento": {"ok": False},
+        "consultar_agenda": {"ok": True},
+    }
+
+    async def fake(name, arguments, context):
+        return json.dumps(outputs[name])
+
+    registry.execute = fake
+    calls = [
+        SimpleNamespace(type="function_call", name=name, arguments="{}", call_id=name)
+        for name in ("consultar_agenda", "crear_evento", "borrar_evento")
+    ]
+    create = AsyncMock(side_effect=[response(output=calls), response()])
+    brain = Brain(SimpleNamespace(responses=SimpleNamespace(create=create)), config, "P", registry)
+    context = replace(CONTEXT, resultados=[])
+    await brain.ask(AskRequest(texto="agenda y borra"), context)
+    # Consultar no cuenta como acción; agendar sí (bien) y borrar sí (falló).
+    assert context.resultados == [("crear_evento", True), ("borrar_evento", False)]
+    assert _ok('{"ok": true}') and not _ok('{"error": "x"}') and not _ok("basura")
