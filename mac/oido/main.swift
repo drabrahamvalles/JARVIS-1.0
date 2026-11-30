@@ -51,7 +51,10 @@ let wakeWords: Set<String> = [
 let maxCommandLength = 2000
 // Si dice solo «Jarvis» y se calla, contesta «¿Sí, señor?» y escucha lo que siga (sin que
 // repita «Jarvis») durante unos segundos.
-let waitAfterBareWake: TimeInterval = 2
+let waitAfterBareWake: TimeInterval = 3
+// La pregunta se da por terminada cuando el MICRÓFONO lleva ese silencio (el texto del
+// reconocimiento llega con retraso y cortaba a media frase). Tope por si hay ruido.
+let maxCommandSeconds: TimeInterval = 25
 let followUpWithin: TimeInterval = 8
 let bareReplies = ["¿Sí, señor?", "Dígame, doctor.", "¿Sí, Dr. Valles?", "Aquí estoy.", "A sus órdenes."]
 // Órdenes («agenda…», «borra…», «abre…»): se contesta al instante, se hace en silencio y
@@ -224,6 +227,16 @@ final class SoundCounter: NSObject, SNResultsObserving {
     }
 }
 
+/// Volumen (RMS) de un pedazo de audio del micrófono.
+func level(_ buffer: AVAudioPCMBuffer) -> Float {
+    guard let samples = buffer.floatChannelData?[0] else { return 0 }
+    let count = Int(buffer.frameLength)
+    guard count > 0 else { return 0 }
+    var sum: Float = 0
+    for index in 0..<count { sum += samples[index] * samples[index] }
+    return (sum / Float(count)).squareRoot()
+}
+
 /// Quita marcas de formato que la voz leería en voz alta.
 func spoken(_ text: String) -> String {
     text.replacingOccurrences(of: "[*#`_]", with: "", options: .regularExpression)
@@ -369,6 +382,11 @@ final class Oido {
     var restartTimer: Timer?
     var busy = false
     var micFormat: AVAudioFormat?
+    // Detección de voz por volumen (protegido por `lock`): ruido de fondo y última vez que
+    // se oyó a alguien hablar.
+    var noiseFloor: Float = 0.01
+    var lastVoice = Date.distantPast
+    var wakeAt = Date()
     // Clasificador de sonidos mientras decide si hay conversación (protegido por `lock`).
     var analyzer: SNAudioStreamAnalyzer?
     var analyzerPosition: AVAudioFramePosition = 0
@@ -416,6 +434,11 @@ final class Oido {
             let sound = self.analyzer
             let position = self.analyzerPosition
             if sound != nil { self.analyzerPosition += AVAudioFramePosition(buffer.frameLength) }
+            let volume = level(buffer)
+            // El piso de ruido baja de inmediato y sube despacio; voz = bastante más fuerte.
+            self.noiseFloor = volume < self.noiseFloor
+                ? volume : min(volume, self.noiseFloor * 1.002 + 0.00001)
+            if volume > max(0.004, self.noiseFloor * 3.5) { self.lastVoice = Date() }
             self.lock.unlock()
             current?.append(buffer)
             sound?.analyze(buffer, atAudioFramePosition: position)
@@ -513,12 +536,9 @@ final class Oido {
                 let words = heard.split(whereSeparator: \.isWhitespace).count
                 log("despierto palabras=\(words) seguimiento=\(followUpUntil != nil)")
             }
+            if pending == nil { wakeAt = Date() }
             pending = heard
-            silenceTimer?.invalidate()
-            let wait = heard.isEmpty ? waitAfterBareWake : (config.silencio ?? 1.5)
-            silenceTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) {
-                [weak self] _ in self?.finish()
-            }
+            scheduleFinish(heard.isEmpty ? waitAfterBareWake : (config.silencio ?? 1.5))
         }
         if failed || result?.isFinal == true {
             if let pending, !pending.isEmpty {
@@ -529,6 +549,24 @@ final class Oido {
         }
     }
 
+    /// Termina la pregunta cuando el micrófono lleva `wait` segundos en silencio.
+    func scheduleFinish(_ wait: TimeInterval) {
+        silenceTimer?.invalidate()
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) {
+            [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            let quiet = Date().timeIntervalSince(self.lastVoice)
+            self.lock.unlock()
+            // Sigue hablando: esperar a que se calle (con tope por si es ruido).
+            if quiet < wait && Date().timeIntervalSince(self.wakeAt) < maxCommandSeconds {
+                self.scheduleFinish(max(0.3, wait - quiet))
+                return
+            }
+            self.finish()
+        }
+    }
+
     func finish() {
         let text = String((pending ?? "").prefix(maxCommandLength))
         endTask()
@@ -536,6 +574,7 @@ final class Oido {
         followUpUntil = nil
         guard !text.isEmpty else {
             // Solo dijo «Jarvis»: contesta y escucha lo que siga sin repetir su nombre.
+            log("solo_jarvis")
             busy = true
             say(bareReplies.randomElement() ?? "¿Sí, señor?") { [weak self] in
                 guard let self else { return }
@@ -559,7 +598,8 @@ final class Oido {
         }
         busy = true
         let acknowledged = looksLikeAction(text)
-        log("pregunta_enviada caracteres=\(text.count) orden=\(acknowledged)")
+        let seconds = Int(Date().timeIntervalSince(wakeAt))
+        log("pregunta_enviada caracteres=\(text.count) orden=\(acknowledged) segundos=\(seconds)")
         // La orden va al servidor mientras JARVIS dice «Claro, yo me encargo».
         var answer = ""
         var outcome: String?
