@@ -56,6 +56,8 @@ let waitAfterBareWake: TimeInterval = 3
 // reconocimiento llega con retraso y cortaba a media frase). Tope por si hay ruido.
 let maxCommandSeconds: TimeInterval = 25
 let followUpWithin: TimeInterval = 8
+// El texto de Apple llega con retraso: margen para reconocer que empezó a hablar a tiempo.
+let followUpLag: TimeInterval = 2
 let bareReplies = ["¿Sí, señor?", "Dígame, doctor.", "¿Sí, Dr. Valles?", "Aquí estoy.", "A sus órdenes."]
 // Órdenes («agenda…», «borra…», «abre…»): se contesta al instante, se hace en silencio y
 // solo se vuelve a hablar si algo falló.
@@ -396,6 +398,8 @@ final class Oido {
     var confirmUntil: Date?
     // Después de «¿Sí, señor?» lo que diga cuenta como pregunta aunque no diga «Jarvis».
     var followUpUntil: Date?
+    // Ya empezó a hablar dentro de la ventana: se le escucha hasta que termine.
+    var capturing = false
 
     init(config: Config, token: String, recognizer: SFSpeechRecognizer) {
         self.config = config
@@ -481,6 +485,7 @@ final class Oido {
     func listen() {
         endTask()
         pending = nil
+        capturing = false
         let newRequest = SFSpeechAudioBufferRecognitionRequest()
         newRequest.shouldReportPartialResults = true
         newRequest.requiresOnDeviceRecognition = true
@@ -525,9 +530,13 @@ final class Oido {
         if let result {
             let said = result.bestTranscription.formattedString
             heard = command(after: said)
-            if heard == nil, let until = followUpUntil, Date() <= until {
+            let inWindow = followUpUntil.map { Date() <= $0.addingTimeInterval(followUpLag) }
+            if heard == nil, capturing || inWindow == true {
                 let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { heard = text }
+                if !text.isEmpty {
+                    heard = text
+                    capturing = true
+                }
             }
         }
         if let heard {
@@ -572,6 +581,7 @@ final class Oido {
         endTask()
         pending = nil
         followUpUntil = nil
+        capturing = false
         guard !text.isEmpty else {
             // Solo dijo «Jarvis»: contesta y escucha lo que siga sin repetir su nombre.
             log("solo_jarvis")
@@ -618,11 +628,9 @@ final class Oido {
             guard let self else { return }
             let finishTurn = {
                 self.busy = false
-                // Si JARVIS terminó preguntando («¿Lo envío?»), su respuesta («sí») cuenta
-                // aunque no diga «Jarvis».
-                if asksBack(answer) {
-                    self.followUpUntil = Date().addingTimeInterval(followUpWithin)
-                }
+                // Como en una plática: lo que diga en los siguientes segundos cuenta aunque
+                // no diga «Jarvis» («Nada, señor» → «entonces agrega…»; «¿Lo envío?» → «sí»).
+                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
                 self.listen()
                 // Si pidió abrir algo («abre YouTube»), se abre ya, sin esperar el minuto.
                 self.tick()

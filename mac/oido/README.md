@@ -9,8 +9,9 @@ habla no escucha.
 
 - **Solo «Jarvis»:** contesta algo corto («¿Sí, señor?», «Dígame, doctor») y durante 8
   segundos lo que diga cuenta como pregunta, sin repetir «Jarvis».
-- **Cuando JARVIS te pregunta algo** («¿Lo envío?», «¿Cuál de las dos?»): durante 8
-  segundos tu respuesta («sí», «la del domingo») cuenta sin decir «Jarvis».
+- **Después de cada respuesta** (y de cada «Claro, yo me encargo»): durante 8 segundos
+  lo que digas cuenta sin decir «Jarvis», como en una plática («Nada, señor» → «entonces
+  agrega…»; «¿Lo envío?» → «sí»).
 - **«¿Estás ahí?», «¿estás despierto?», «¿me escuchas?»:** contesta al instante, sin ir al
   servidor («Sí, señor, aquí estoy», «Para usted, siempre, doctor»…).
 
