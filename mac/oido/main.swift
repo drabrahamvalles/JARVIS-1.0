@@ -40,7 +40,11 @@ import Speech
 let home = FileManager.default.homeDirectoryForCurrentUser
 let configURL = home.appendingPathComponent(".jarvis/oido.json")
 // Formas en que el reconocimiento en español puede escribir «Jarvis».
-let wakeWords: Set<String> = ["jarvis", "yarvis", "jarbis", "yarbis", "harvis", "charvis"]
+let wakeWords: Set<String> = [
+    "jarvis", "yarvis", "jarbis", "yarbis", "harvis", "charvis", "jarvi", "jarviz", "yarviz",
+    "jervis", "yervis", "jarbys", "jarvys", "yarbys", "javis", "jarwis", "garvis", "harbis",
+    "charbis",
+]
 let maxCommandLength = 2000
 // Si dice solo «Jarvis» y se calla, contesta «¿Sí, señor?» y escucha lo que siga (sin que
 // repita «Jarvis») durante unos segundos.
@@ -207,6 +211,7 @@ func selfTest() -> Never {
         ("Hey Jarvis. Recuérdame llamar a mi papá", "Recuérdame llamar a mi papá"),
         ("JARVIS", ""),
         ("Yarvis, cómo dormí", "cómo dormí"),
+        ("Javis elimina la misa de mañana", "elimina la misa de mañana"),
         ("hola Jarvis no, Jarvis cuál es mi agenda", "cuál es mi agenda"),
         ("estaba platicando con mi papá", nil),
         ("los jarvisitos", nil),
@@ -466,6 +471,11 @@ final class Oido {
             }
         }
         if let heard {
+            if pending == nil {
+                // Solo el evento y cuántas palabras, nunca lo que dijo.
+                let words = heard.split(whereSeparator: \.isWhitespace).count
+                log("despierto palabras=\(words) seguimiento=\(followUpUntil != nil)")
+            }
             pending = heard
             silenceTimer?.invalidate()
             let wait = heard.isEmpty ? waitAfterBareWake : (config.silencio ?? 1.5)
@@ -502,8 +512,11 @@ final class Oido {
             busy = true
             log("presencia")
             say(presenceReplies.randomElement() ?? "Aquí estoy, señor.") { [weak self] in
-                self?.busy = false
-                self?.listen()
+                guard let self else { return }
+                self.busy = false
+                // «Aquí estoy, señor» invita a seguir: lo siguiente cuenta sin «Jarvis».
+                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                self.listen()
             }
             return
         }
