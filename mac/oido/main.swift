@@ -63,7 +63,10 @@ let ackReplies = [
 let actionPrefixes = [
     "agend", "apunt", "anot", "borr", "elimin", "cancel", "quit", "abr", "recuerd", "pon",
     "crea", "guard", "olvid", "cierr", "mand", "envi", "program", "cambi", "muev", "fij",
+    "agreg", "anad",
 ]
+// Palabras que pueden ir antes de la orden («mañana recuérdame…», «oye, por favor agenda…»).
+let actionLookahead = 4
 // «¿Estás ahí?», «¿estás despierto?»: se contesta al instante, sin ir al servidor.
 let presenceReplies = [
     "Sí, señor, aquí estoy.",
@@ -145,9 +148,11 @@ func command(after transcript: String) -> String? {
 
 /// ¿Es una orden («agenda…», «bórrala», «abre YouTube») y no una pregunta?
 func looksLikeAction(_ text: String) -> Bool {
-    guard let first = text.split(whereSeparator: \.isWhitespace).first else { return false }
-    let word = fold(String(first))
-    return actionPrefixes.contains(where: { word.hasPrefix($0) })
+    let words = text.split(whereSeparator: \.isWhitespace).prefix(actionLookahead)
+    return words.contains { raw in
+        let word = fold(String(raw))
+        return actionPrefixes.contains(where: { word.hasPrefix($0) })
+    }
 }
 
 /// ¿La respuesta de JARVIS termina con una pregunta para él?
@@ -275,6 +280,7 @@ func selfTest() -> Never {
     let orders: [(String, Bool)] = [
         ("agenda prueba mañana a las 10", true), ("Borra la prueba de mañana", true),
         ("abre YouTube", true), ("qué tengo mañana", false), ("¿cómo dormí?", false),
+        ("mañana recuérdame comprar la comida de mis perros", true),
     ]
     for (input, expected) in orders where looksLikeAction(input) != expected {
         failures += 1
@@ -330,13 +336,16 @@ func saveReminder(title: String, alert: String?) -> Bool {
             log("recordatorio_fallo motivo=fecha")
             return false
         }
-        reminder.dueDateComponents = Calendar.current.dateComponents(
+        var due = Calendar.current.dateComponents(
             [.year, .month, .day, .hour, .minute], from: date)
+        due.timeZone = .current
+        reminder.dueDateComponents = due
         reminder.addAlarm(EKAlarm(absoluteDate: date))
     }
     do {
         try store.save(reminder, commit: true)
-        log("recordatorio_guardado")
+        // Solo la fecha y hora (no el título), para revisar que quede a la hora correcta.
+        log("recordatorio_guardado alerta=\(alert ?? "sin_hora") zona=\(TimeZone.current.identifier)")
         return true
     } catch {
         log("recordatorio_fallo motivo=guardar")
