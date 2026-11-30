@@ -9,6 +9,9 @@
 // Si la respuesta trae un recordatorio, lo guarda en la app Recordatorios (lista «Tareas»),
 // igual que el Atajo del iPhone; iCloud lo pasa al iPhone.
 //
+// Órdenes («agenda…», «borra…»): dice «Claro, yo me encargo» al instante mientras el
+// servidor trabaja; si salió bien no vuelve a hablar, y si falló dice qué pasó.
+//
 // Cada minuto (y justo después de contestar algo) pregunta al servidor:
 // - GET /mac/tareas: si ya toca abrir algo («abre YouTube», «a las 4 tenme abierto…»),
 //   abre las páginas en Safari (u otro navegador que él nombre) y las apps.
@@ -51,6 +54,16 @@ let maxCommandLength = 2000
 let waitAfterBareWake: TimeInterval = 2
 let followUpWithin: TimeInterval = 8
 let bareReplies = ["¿Sí, señor?", "Dígame, doctor.", "¿Sí, Dr. Valles?", "Aquí estoy.", "A sus órdenes."]
+// Órdenes («agenda…», «borra…», «abre…»): se contesta al instante, se hace en silencio y
+// solo se vuelve a hablar si algo falló.
+let ackReplies = [
+    "Claro, yo me encargo.", "Enseguida, señor.", "Claro, doctor.", "Yo me encargo.",
+    "Con gusto, Dr. Valles.", "Ahora mismo.",
+]
+let actionPrefixes = [
+    "agend", "apunt", "anot", "borr", "elimin", "cancel", "quit", "abr", "recuerd", "pon",
+    "crea", "guard", "olvid", "cierr", "mand", "envi", "program", "cambi", "muev", "fij",
+]
 // «¿Estás ahí?», «¿estás despierto?»: se contesta al instante, sin ir al servidor.
 let presenceReplies = [
     "Sí, señor, aquí estoy.",
@@ -128,6 +141,13 @@ func command(after transcript: String) -> String? {
         rest = rest.dropFirst()
     }
     return String(rest)
+}
+
+/// ¿Es una orden («agenda…», «bórrala», «abre YouTube») y no una pregunta?
+func looksLikeAction(_ text: String) -> Bool {
+    guard let first = text.split(whereSeparator: \.isWhitespace).first else { return false }
+    let word = fold(String(first))
+    return actionPrefixes.contains(where: { word.hasPrefix($0) })
 }
 
 /// ¿La respuesta de JARVIS termina con una pregunta para él?
@@ -252,7 +272,15 @@ func selfTest() -> Never {
         failures += 1
         print("FALLA: pregunta «\(input)»")
     }
-    let total = cases.count + 1 + answers.count + presence.count + questions.count
+    let orders: [(String, Bool)] = [
+        ("agenda prueba mañana a las 10", true), ("Borra la prueba de mañana", true),
+        ("abre YouTube", true), ("qué tengo mañana", false), ("¿cómo dormí?", false),
+    ]
+    for (input, expected) in orders where looksLikeAction(input) != expected {
+        failures += 1
+        print("FALLA: orden «\(input)»")
+    }
+    let total = cases.count + 1 + answers.count + presence.count + questions.count + orders.count
     print(failures == 0 ? "Autoprueba OK (\(total) casos)" : "\(failures) fallas")
     exit(failures == 0 ? 0 : 1)
 }
@@ -521,10 +549,25 @@ final class Oido {
             return
         }
         busy = true
-        log("pregunta_enviada caracteres=\(text.count)")
-        ask(text) { [weak self] answer in
+        let acknowledged = looksLikeAction(text)
+        log("pregunta_enviada caracteres=\(text.count) orden=\(acknowledged)")
+        // La orden va al servidor mientras JARVIS dice «Claro, yo me encargo».
+        var answer = ""
+        var outcome: String?
+        let group = DispatchGroup()
+        group.enter()
+        ask(text) { reply, result in
+            answer = reply
+            outcome = result
+            group.leave()
+        }
+        if acknowledged {
+            group.enter()
+            say(ackReplies.randomElement() ?? "Claro.") { group.leave() }
+        }
+        group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            self.say(answer) {
+            let finishTurn = {
                 self.busy = false
                 // Si JARVIS terminó preguntando («¿Lo envío?»), su respuesta («sí») cuenta
                 // aunque no diga «Jarvis».
@@ -535,6 +578,14 @@ final class Oido {
                 // Si pidió abrir algo («abre YouTube»), se abre ya, sin esperar el minuto.
                 self.tick()
             }
+            // Ya dijo «Claro, yo me encargo» y salió bien: no hay nada más que decir.
+            if acknowledged && outcome == "hecha" {
+                log("orden_hecha")
+                finishTurn()
+                return
+            }
+            if outcome == "fallo" { log("orden_fallo") }
+            self.say(answer) { finishTurn() }
         }
     }
 
@@ -672,11 +723,12 @@ final class Oido {
         }
     }
 
-    func ask(_ text: String, done: @escaping (String) -> Void) {
+    /// `done(respuesta, accion)`: accion es «hecha», «fallo» o nil (solo contestó).
+    func ask(_ text: String, done: @escaping (String, String?) -> Void) {
         var base = config.url
         while base.hasSuffix("/") { base.removeLast() }
         guard let url = URL(string: base + "/ask") else {
-            done("La dirección del servidor no es válida.")
+            done("La dirección del servidor no es válida.", "fallo")
             return
         }
         var request = URLRequest(url: url, timeoutInterval: 100)
@@ -688,6 +740,7 @@ final class Oido {
         URLSession.shared.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             var reply: String
+            var outcome: String? = "fallo"
             if error != nil {
                 log("servidor_fallo motivo=red")
                 reply = "No pude conectarme con el servidor."
@@ -702,16 +755,18 @@ final class Oido {
                 let answer = json["respuesta"] as? String
             {
                 reply = answer
+                outcome = json["accion"] as? String
                 if let title = json["recordatorio_titulo"] as? String, !title.isEmpty,
                     !saveReminder(title: title, alert: json["recordatorio_alerta"] as? String)
                 {
-                    reply += " Pero no pude guardarlo en Recordatorios de esta Mac."
+                    reply = "No pude guardarlo en Recordatorios."
+                    outcome = "fallo"
                 }
             } else {
                 log("servidor_fallo motivo=respuesta")
                 reply = "No entendí la respuesta del servidor."
             }
-            DispatchQueue.main.async { done(reply) }
+            DispatchQueue.main.async { done(reply, outcome) }
         }.resume()
     }
 
