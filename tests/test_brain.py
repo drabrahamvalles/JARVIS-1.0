@@ -421,3 +421,31 @@ async def test_actions_record_whether_they_worked(config):
     # Consultar no cuenta como acción; agendar sí (bien) y borrar sí (falló).
     assert context.resultados == [("crear_evento", True), ("borrar_evento", False)]
     assert _ok('{"ok": true}') and not _ok('{"error": "x"}') and not _ok("basura")
+
+
+def test_stale_conversation_is_treated_as_a_new_request(config, tmp_path):
+    import json as _json
+    from datetime import UTC, datetime, timedelta
+
+    from app.brain import Brain
+    from app.registry import ToolRegistry
+    from app.storage import RETENTION, LocalStore
+
+    store = LocalStore("principal", tmp_path / "estado.json")
+    store.append_turn("agrega comprar comida", "¿A qué hora quiere ir?")
+    brain = Brain(SimpleNamespace(), config, "P", ToolRegistry.discover(), store=store)
+
+    store.read_history()
+    assert store.last_turn_at is not None
+    brain._minutes_since_last = 1
+    assert brain._gap_note() == ""  # Plática en curso: puede contestar la pregunta.
+
+    # Hace 20 minutos: lo siguiente es una petición nueva.
+    turns = _json.loads(store.history_path.read_text())
+    turns[-1]["expira_en"] = (datetime.now(UTC) - timedelta(minutes=20) + RETENTION).isoformat()
+    store.history_path.write_text(_json.dumps(turns))
+    store.read_history()
+    age = (datetime.now(UTC) - store.last_turn_at).total_seconds() / 60
+    assert 19 < age < 21
+    brain._minutes_since_last = age
+    assert "petición nueva" in brain._gap_note()

@@ -58,6 +58,18 @@ def _unexpired(turns: list[dict], user_id: str, now: datetime) -> list[dict]:
     return [turn for turn in turns if turn["usuario_id"] == user_id and turn["expira_en"] > now]
 
 
+def _last_turn_at(turns: list[dict]) -> datetime | None:
+    """Cuándo fue el último turno (se guarda su vencimiento: creado + RETENTION)."""
+    stamps = []
+    for turn in turns:
+        expires = turn.get("expira_en")
+        if isinstance(expires, str):
+            expires = datetime.fromisoformat(expires)
+        if isinstance(expires, datetime):
+            stamps.append(expires - RETENTION)
+    return max(stamps) if stamps else None
+
+
 def _messages(turns: list[dict]) -> list[dict[str, str]]:
     return [
         message
@@ -107,7 +119,10 @@ class LocalStore:
 
     def read_history(self) -> list[dict[str, str]]:
         with _LOCAL_HISTORY_LOCK:
-            return _messages(self._read_turns(datetime.now(UTC))[-MAX_TURNS:])
+            turns = self._read_turns(datetime.now(UTC))[-MAX_TURNS:]
+            # De paso: cuándo fue el último turno, para saber si es una plática nueva.
+            self.last_turn_at = _last_turn_at(turns)
+            return _messages(turns)
 
     def append_turn(self, question: str, answer: str) -> None:
         with _LOCAL_HISTORY_LOCK:
@@ -280,7 +295,10 @@ class FirestoreStore:
         query = self._user.collection("turnos_conversacion").order_by("turno").limit(MAX_TURNS)
         snapshots = query.get(retry=RPC_RETRY, timeout=RPC_TIMEOUT)
         rows = [snapshot.to_dict() for snapshot in snapshots]
-        return _messages(_unexpired(rows, self.user_id, datetime.now(UTC)))
+        turns = _unexpired(rows, self.user_id, datetime.now(UTC))
+        # De paso: cuándo fue el último turno, para saber si es una plática nueva.
+        self.last_turn_at = _last_turn_at(turns)
+        return _messages(turns)
 
     def append_turn(self, question: str, answer: str) -> None:
         now = datetime.now(UTC)
