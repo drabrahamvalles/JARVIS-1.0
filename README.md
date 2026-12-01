@@ -3,7 +3,7 @@
 In development since October 2026.
 
 JARVIS is a personal voice assistant I use on my iPhone. I'm a physician preparing for the USMLE and for research in the US.
-I built JARVIS to run my day by voice: briefings, calendar, travel and study. The server runs on FastAPI and uses the OpenAI API.
+I built JARVIS to run my day by voice: briefings, calendar, travel and study. I architected the FastAPI backend and integrated it with the OpenAI API and Apple Shortcuts. I implemented bearer-token authentication, dynamic model routing based on request complexity, and automated cost and latency logging. I also set up budget controls in Google Cloud.
 
 ## What it does today
 
@@ -40,4 +40,4 @@ Open [the local API docs](http://127.0.0.1:8000/docs). Use `GET /health` to chec
 
 Follow the [Cloud Run deployment guide](infra/cloud-run/README.md) and see [infra/](infra/) for the scheduler and budget.
 
-Built with the help of AI coding tools.
+Development workflow: System architecture, API integrations, and security safeguards were designed and verified by the author, utilizing AI-assisted coding tools to accelerate prototyping and testing.
