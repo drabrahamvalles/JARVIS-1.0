@@ -388,3 +388,24 @@ async def test_estimator_sends_event_and_notes_and_clamps():
     }
     parse.side_effect = RuntimeError("sin red")
     assert await estimate(event("Corte"), True, None) == Margen(0, "")
+
+
+async def test_notices_go_to_icloud_when_configured(world, monkeypatch):
+    store, fake_gmail, build = world
+    monkeypatch.setenv("AVISOS_CORREO", " Doctor@iCloud.com ")
+    service, _ = build([30])
+    await service.speak("Doctor, ya es hora de salir.")
+    await service.notify("Doctor, recado urgente.")
+    assert fake_gmail.sent == [
+        (["doctor@icloud.com"], "Aviso de JARVIS", "Doctor, ya es hora de salir."),
+        (["doctor@icloud.com"], "JARVIS urgente", "Doctor, recado urgente."),
+    ]
+
+
+@pytest.mark.parametrize("value", ["", "no-es-correo", "a@b"])
+async def test_without_valid_icloud_notices_go_to_own_gmail(world, monkeypatch, value):
+    store, fake_gmail, build = world
+    monkeypatch.setenv("AVISOS_CORREO", value)
+    service, _ = build([30])
+    await service.speak("Hola.")
+    assert fake_gmail.sent == [(["dr@example.com"], "Aviso de JARVIS", "Hola.")]

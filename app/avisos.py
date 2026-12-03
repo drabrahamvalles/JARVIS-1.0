@@ -13,13 +13,17 @@ El despertador de Cloud Scheduler llama POST /tareas/avisos cada 10 minutos de 4
    al aeropuerto para tomar su vuelo», con 5 de colchón), 5 min antes («ya es hora de
    salir…») y a la hora real, solo si sigue donde estaba («ya va tarde: salga ya…»).
 
-Para que el iPhone hable sin que lo toquen, cada aviso es un correo de JARVIS a la misma
-cuenta de Gmail con el asunto «Aviso de JARVIS»; un Atajo con el disparador de correo lo
-lee en voz alta. No hay secretos nuevos: Routes API se llama con la cuenta de servicio.
+Para que el iPhone hable sin que lo toquen, cada aviso es un correo de JARVIS, enviado
+desde su Gmail, con el asunto «Aviso de JARVIS»; un Atajo con el disparador de correo lo
+lee en voz alta. Va a su correo de iCloud si AVISOS_CORREO lo tiene (iCloud avisa al
+iPhone al instante; Gmail en la app Mail solo se revisa cada tanto); si no, a su mismo
+Gmail. Siempre a sus propias cuentas, nunca a terceros. Routes API se llama con la cuenta
+de servicio.
 """
 
 import logging
 import math
+import os
 import re
 import threading
 from collections.abc import Awaitable, Callable
@@ -58,6 +62,18 @@ UBICACION_VIEJA = timedelta(hours=12)
 YA_SALIO_METROS = 300
 MAX_CONSULTAS_DIA = 60
 SIN_CAMINO_ANTES = timedelta(minutes=30)
+_CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def destination_from_env(env: dict[str, str] | None = None) -> str | None:
+    """Su correo de iCloud (AVISOS_CORREO) para los avisos; None si no hay o no es válido."""
+    raw = (env if env is not None else os.environ).get("AVISOS_CORREO", "").strip().lower()
+    if raw and _CORREO.fullmatch(raw) is None:
+        usage_logger.info("avisos_correo invalido: se usa el Gmail propio")
+        return None
+    return raw or None
+
+
 # Camino de esto o menos: ya está en el lugar.
 YA_LLEGO_MINUTOS = 3
 _IATA = re.compile(r"\b[A-Z]{3}\b")
@@ -191,7 +207,7 @@ class Avisos:
         self._project = project
         self._transport = transport
         self._lock = threading.Lock()
-        self._own_address: str | None = None
+        self._own_address: str | None = destination_from_env()
 
     def _token(self) -> tuple[str, str]:
         with self._lock:
@@ -247,20 +263,21 @@ class Avisos:
             return None
         return max(1, round(seconds / 60))
 
-    async def speak(self, text: str) -> None:
+    async def _to_self(self, subject: str, text: str) -> None:
+        """Correo de JARVIS a él mismo: a su iCloud (AVISOS_CORREO) o, si no, a su Gmail."""
         gmail = get_gmail()
         if self._own_address is None:
             self._own_address = await gmail.own_address()
-        await gmail.send([self._own_address], ASUNTO, text)
+        await gmail.send([self._own_address], subject, text)
+
+    async def speak(self, text: str) -> None:
+        await self._to_self(ASUNTO, text)
 
     async def notify(self, text: str) -> None:
         """Aviso en silencio: otro asunto, que el iPhone no lee en voz alta (solo notifica)."""
         from app.recados import ASUNTO_URGENTE
 
-        gmail = get_gmail()
-        if self._own_address is None:
-            self._own_address = await gmail.own_address()
-        await gmail.send([self._own_address], ASUNTO_URGENTE, text)
+        await self._to_self(ASUNTO_URGENTE, text)
 
     async def run(self, store: Store, zone_name: str) -> dict[str, Any]:
         zone = ZoneInfo(zone_name)

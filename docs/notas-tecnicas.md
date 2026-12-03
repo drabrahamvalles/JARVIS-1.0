@@ -438,9 +438,12 @@ dirección, así no dependen de que la dirección esté completa.
    responde, se usa el cálculo anterior. Máximo 60 consultas de ruta al día.
 
 **Cómo habla.** El iPhone no deja que un servidor lo haga hablar. Cada aviso es
-un correo de JARVIS a la misma cuenta de Gmail (`own_address` lee el perfil) con
-el asunto «Aviso de JARVIS». Un Atajo con el disparador «Correo» (remitente: la
-cuenta, asunto: «Aviso de JARVIS») lo lee en voz alta. La revisión de correo
+un correo de JARVIS, enviado desde su Gmail, con el asunto «Aviso de JARVIS». Va a
+su correo de iCloud si `AVISOS_CORREO` lo tiene (si no, a su mismo Gmail;
+`own_address` lee el perfil). Se usa iCloud porque tiene push: el correo llega al
+iPhone en segundos, mientras que Gmail en la app Mail solo se revisa cada tanto (o
+al abrirla) y la automatización no se dispara a tiempo. Un Atajo con el disparador
+«Correo» (remitente: él, asunto: «Aviso de JARVIS») lo lee en voz alta. La revisión de correo
 excluye ese asunto. El Dr. Valles pidió este canal (27/11/2026): no es un envío a
 nombre suyo a terceros.
 

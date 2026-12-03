@@ -31,7 +31,7 @@ autor, el Dr. Abraham Valles. No es un servicio público ni tiene otros usuarios
 - **Recados.** Las invitaciones de WhatsApp que el usuario no ha contestado se guardan
   hasta que él dice que las escuchó o hasta que pasa la fecha. Para decidir cuándo
   decírselas, JARVIS usa su calendario, su ubicación y si tiene activado un modo
-  Concentración. Las urgentes, si está ocupado, le llegan como correo a su propia cuenta
+  Concentración. Las urgentes, si está ocupado, le llegan como correo a su propia cuenta (su iCloud o su Gmail)
   («JARVIS urgente»), sin voz.
 - **Familia.** Cómo tiene guardados en sus contactos a su mamá, papá, hermanas y novia,
   solo para decir «su mamá» en los recados.

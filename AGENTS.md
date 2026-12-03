@@ -27,7 +27,8 @@ satélites de voz en el cuarto y el consultorio.
   (27/11/2026): los avisos de salida son correos de JARVIS a su propia cuenta para que el iPhone
   los lea en voz alta; nunca van a terceros. Ampliada por él (28/11/2026): también los recados
   de WhatsApp («Aviso de JARVIS») y las notificaciones en silencio («JARVIS urgente»), siempre
-  a su propia cuenta.
+  a su propia cuenta. Ampliada por él (02/12/2026): pueden llegar a su correo de iCloud
+  (`AVISOS_CORREO`), que avisa al iPhone al instante; siempre sus propias cuentas, nunca terceros.
 - Nunca proceses datos identificables de pacientes. La revisión automática de correo salta los
   correos que parecen clínicos antes de mandar nada al modelo y solo avisa quién los envió.
 - Nunca crees un recurso con costo mensual fijo (instancias mínimas, bases de datos siempre

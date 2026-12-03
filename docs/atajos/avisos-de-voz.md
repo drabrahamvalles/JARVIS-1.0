@@ -6,11 +6,15 @@ JARVIS se manda un correo con el asunto «Aviso de JARVIS» cuando toca salir o 
 quiere preguntar algo. Esta automatización lo lee en voz alta y, si es pregunta,
 escucha la respuesta.
 
-Requisito: la cuenta de Gmail conectada a JARVIS debe estar en la app **Mail** del
-iPhone (Configuración → Apps → Mail → Cuentas).
+Requisito: su correo de **iCloud** activado en la app **Mail** del iPhone y guardado en
+Cloud Run como `AVISOS_CORREO`. iCloud tiene push: el aviso llega en segundos. Con Gmail
+en la app Mail la automatización solo se dispara al abrir Mail o cada 15 minutos, por eso
+no sirve para «ya es hora de salir». Sin `AVISOS_CORREO`, los avisos van a su Gmail.
 
 1. Atajos → **Automatización** → **+** → **Correo**.
-2. **Remitente:** la cuenta de Gmail de JARVIS. **Asunto contiene:** `Aviso de JARVIS`.
+2. **Remitente:** él mismo (su Gmail, desde donde JARVIS manda). **Asunto contiene:**
+   `Aviso de JARVIS`. Sin filtro de **Cuenta**: si queda vacío, iOS no activa la
+   automatización («Configura "Cuenta"…»); bórralo con ⊖.
 3. **Ejecutar inmediatamente**, sin **Notificar al ejecutar**.
 4. Acciones:
    1. **Obtener detalles de correo** → *Cuerpo*.
@@ -25,8 +29,8 @@ iPhone (Configuración → Apps → Mail → Cuentas).
       3. **Obtener contenido de URL** → `POST /ask` igual que el Atajo JARVIS, con el
          texto dictado, lat y lon.
       4. **Obtener valor del diccionario** `respuesta` → **Leer texto** con Voz 2.
-5. Prueba: con el iPhone bloqueado, mandarse un correo con ese asunto desde la misma
-   cuenta. Debe leerlo en voz alta.
+5. Prueba: con el iPhone bloqueado y sin modo silencio, mandarse desde Gmail a su iCloud
+   un correo con ese asunto. Debe leerlo en voz alta en menos de un minuto.
 
 ## 2. Ubicación automática (para aprender lugares)
 

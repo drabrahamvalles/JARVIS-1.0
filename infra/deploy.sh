@@ -25,6 +25,22 @@ if gcloud secrets describe JARVIS_GMAIL --project="$project" >/dev/null 2>&1; th
     secrets="$secrets,JARVIS_GMAIL=JARVIS_GMAIL:latest"
 fi
 
+env_vars="HOST=0.0.0.0"
+# Su correo de iCloud para los avisos de voz (opcional). Se toma de la variable del mismo
+# nombre o de la línea AVISOS_CORREO= del archivo .env de esta Mac; nunca se imprime.
+avisos_correo="${AVISOS_CORREO:-}"
+if [ -z "$avisos_correo" ] && [ -f .env ]; then
+    avisos_correo="$(sed -n 's/^AVISOS_CORREO=//p' .env | tail -n 1 | tr -d ' "\r')"
+fi
+if [ -n "$avisos_correo" ]; then
+    case "$avisos_correo" in
+        *,* | *@*@* | *[!A-Za-z0-9._%+@-]*) printf 'AVISOS_CORREO no parece un correo válido.\n' >&2; exit 2 ;;
+        ?*@?*.?*) env_vars="$env_vars,AVISOS_CORREO=$avisos_correo" ;;
+        *) printf 'AVISOS_CORREO no parece un correo válido.\n' >&2; exit 2 ;;
+    esac
+    printf 'Los avisos de voz irán al correo de AVISOS_CORREO.\n'
+fi
+
 gcloud run deploy jarvis \
     --source=. \
     --project="$project" \
@@ -39,7 +55,7 @@ gcloud run deploy jarvis \
     --execution-environment=gen1 \
     --cpu-throttling \
     --cpu-boost \
-    --set-env-vars=HOST=0.0.0.0 \
+    --set-env-vars="$env_vars" \
     --set-secrets="$secrets" \
     --service-account="$service_account" \
     --quiet
