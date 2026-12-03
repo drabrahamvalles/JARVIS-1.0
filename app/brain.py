@@ -77,6 +77,23 @@ def spoken_answer(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", clean).replace(" .", ".").replace(" ,", ",").strip()
 
 
+_ORACION = re.compile(
+    r"(?<!\bDr\.)(?<!\bDra\.)(?<!\bSr\.)(?<!\bSra\.)(?<=[.!?])\s+(?=[¿¡A-ZÁÉÍÓÚÑ])"
+)
+# Si pide más, la respuesta de una búsqueda no se recorta.
+PIDE_DETALLE = ("explica", "explicame", "detalle", "por que", "cuentame", "a fondo", "resumen")
+
+
+def first_sentence(text: str) -> str:
+    """Solo la primera oración: «A las 9 de la noche, señor.»"""
+    return _ORACION.split(text.strip(), maxsplit=1)[0].strip()
+
+
+def wants_detail(question: str) -> bool:
+    normalized = _normalize(question)
+    return any(_contains_term(normalized, term) for term in PIDE_DETALLE)
+
+
 def save_error_answer() -> str:
     return f"No pude guardarlo, {trato.forma()}."
 
@@ -443,9 +460,10 @@ class Brain:
             result += (
                 "\nInternet: para datos actuales o que cambian (partidos y resultados, noticias, "
                 "horarios o precios de negocios, clima de otra ciudad, quién ocupa un cargo) usa "
-                "la búsqueda web y contesta en una o dos frases para oírse, con la hora en corto "
-                "(«a las 7 de la noche»). Sin enlaces, sin fuentes y sin «según…» salvo que lo "
-                "pida. No busques lo que ya sabes con certeza ni lo de su agenda o su correo."
+                "la búsqueda web y contesta SOLO el dato que pidió, en una frase corta, con la "
+                "hora en corto («Juega a las 9 de la noche, señor.»). Nada de contexto (rival, "
+                "torneo, fase, sede) salvo que lo pregunte. Sin enlaces, sin fuentes y sin "
+                "«según…». No busques lo que ya sabes con certeza ni lo de su agenda o su correo."
             )
         if context.expediente:
             result += (
@@ -498,6 +516,7 @@ class Brain:
         usage = TokenUsage()
         actual_models: set[str] = set()
         completed = False
+        searched = False
         try:
             for round_number in range(self.config.max_rondas_herramientas + 1):
                 final_round = round_number == self.config.max_rondas_herramientas
@@ -518,6 +537,7 @@ class Brain:
                     1 for item in response.output if _field(item, "type") == "web_search_call"
                 )
                 if searches:
+                    searched = True
                     # Se cobra aparte (unos 10 USD por 1,000): se cuenta para vigilar el gasto.
                     usage_logger.info("busqueda_web llamadas=%d", searches)
                 actual_models.add(_field(response, "model", route.model) or route.model)
@@ -528,6 +548,14 @@ class Brain:
                 ]
                 if not calls:
                     answer = spoken_answer(response.output_text or "")
+                    if (
+                        searched
+                        and route.reason not in ("a_fondo", "modo_cientifico")
+                        and not wants_detail(request.texto)
+                    ):
+                        # Lo que encuentra en internet trae contexto (rival, torneo…); él
+                        # solo quiere el dato.
+                        answer = first_sentence(answer)
                     if not answer:
                         raise BrainError("Respuesta vacía")
                     completed = True

@@ -487,8 +487,8 @@ class Avisos:
         if notice is None:
             return calls
         if notice == "aviso_tarde" and not still_there(info, here, location, left_at):
-            info[notice] = "sin_aviso"
             if info.get("aviso_hora"):
+                info[notice] = "sin_aviso"
                 return calls
             # La revisión de cada 10 minutos cayó después de la ventana de «ya es hora» (5
             # minutos): sin pruebas de que siga ahí no se le regaña, pero sí se le dice.
@@ -497,6 +497,10 @@ class Avisos:
         await self.speak(message_for(notice, plan, heavy))
         for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:
             info.setdefault(earlier, now.isoformat())
+        if notice == "aviso_hora" and now >= leave:
+            # Se dijo «ya es hora» en lugar del «ya va tarde» (sin pruebas de que siga ahí).
+            # Se marca después de enviarlo: si Gmail falla, se reintenta.
+            info.setdefault("aviso_tarde", "sin_aviso")
         if here and "origen" not in info:
             info["origen"] = list(here)
         spoken.append(event.titulo)

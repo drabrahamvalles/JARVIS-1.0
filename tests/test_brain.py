@@ -479,3 +479,31 @@ async def test_web_search_tool_only_when_enabled(config):
     search = [tool for tool in seen[0] if tool.get("type") == "web_search"]
     assert search and search[0]["user_location"]["country"] == "MX"
     assert not any(tool.get("type") == "web_search" for tool in seen[1])
+
+
+def test_first_sentence_keeps_only_the_answer():
+    from app.brain import first_sentence, wants_detail
+
+    assert (
+        first_sentence(
+            "Rayados juega mañana a las 9 de la noche, señor. Es la ida de las semifinales."
+        )
+        == "Rayados juega mañana a las 9 de la noche, señor."
+    )
+    assert first_sentence("Sí, Dr. Valles. Mañana llueve.") == "Sí, Dr. Valles."
+    assert first_sentence("A las 9 de la noche, señor.") == "A las 9 de la noche, señor."
+    assert wants_detail("explícame por qué perdió Rayados") is True
+    assert wants_detail("¿a qué hora juega Rayados mañana?") is False
+
+
+async def test_web_answers_are_cut_to_one_sentence_unless_he_asks(config):
+    answer = "A las 9 de la noche, señor. Es la ida de las semifinales contra Chivas."
+
+    async def create(**kwargs):
+        return response(text=answer, output=[{"type": "web_search_call"}])
+
+    brain = make_brain(config.model_copy(update={"busqueda_web": True}), create)
+    short = await brain.ask(AskRequest(texto="¿A qué hora juega Rayados mañana?"), CONTEXT)
+    assert short == "A las 9 de la noche, señor."
+    full = await brain.ask(AskRequest(texto="Cuéntame del partido de Rayados"), CONTEXT)
+    assert full == answer
