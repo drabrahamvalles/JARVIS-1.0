@@ -29,7 +29,7 @@ en pruebas.
 | 5.2 | Expediente: datos, lugares frecuentes y hábitos de sueño | Construida (27/11/2026) |
 | 5.3 | WhatsApp: lector en Mac siempre prendida | Servidor y lector construidos (28/11/2026); falta instalarlo en la Mac vieja |
 | 5.4 | Aprender lugares y patrones por ubicación; preguntas por iniciativa propia (misa del domingo) | Construida (28/11/2026); faltan los Atajos de ubicación y de respuesta |
-| 3 | Avisos de salida en voz con tráfico real (Routes API) | Construida (27/11/2026); falta el Atajo de voz |
+| 3 | Avisos de salida en voz con tráfico real (Routes API) | Validada (02/12/2026): Atajo de voz con correo de iCloud, tráfico pesado, juntas en línea (Zoom/Meet/Teams) y despertador cada 2 minutos |
 | 6 | Voz propia, panel web, conversación con interrupción, "Hey Jarvis" en la Mac | En curso: "Hey Jarvis" en la Mac (mac/oido) |
 | 7 | FRIDAY: agente en la Mac que ejecuta tareas | Pendiente |
 | 8 | WhatsApp con capturas y borradores | Pendiente |
