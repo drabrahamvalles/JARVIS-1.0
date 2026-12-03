@@ -557,7 +557,12 @@ crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
   estacionar/caminar/antes/detalle) una vez por evento; se guarda en
   `avisos_salida.eventos[...].margen`. Recorte: cada parte 0–30, total máximo 45. Si falla:
   5 min fuera de los lugares guardados, 0 en los suyos. Vuelos: 0 (el anticipo ya lo cubre).
-- Salida real = llegada − camino − margen. El primer aviso agrega «ya conté …».
+- Salida real = llegada − camino − margen. El margen se cuenta pero no se dice (él lo
+  pidió, 02/12/2026). El tráfico solo se menciona si es pesado: Routes API da `duration`
+  (con tráfico) y `staticDuration` (calle libre); «hay mucho tráfico» si el camino tarda
+  ≥ 30 % y ≥ 8 minutos más. Google no informa accidentes; un accidente que frena el camino
+  sale como tráfico pesado. Pendiente aprobado para después: TomTom Traffic Incidents
+  (gratis hasta 2,500 consultas al día) para decir «hay un accidente».
 - Camino de 3 minutos o menos → `ya_llego` y no hay avisos (caso del cine del 28/11: llegó
   temprano y aun así le dijo «salga en 15 minutos»).
 - Ubicación: el servidor solo conoce la última que mandó el iPhone (Atajo de JARVIS); no

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -73,8 +73,10 @@ class FakeGmail:
 
 
 class FakeRoutes:
-    def __init__(self, minutes):
+    def __init__(self, minutes, free=None):
         self.minutes = list(minutes)
+        # Minutos con la calle libre (staticDuration); None = Google no lo manda.
+        self.free = free
         self.calls = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -83,7 +85,11 @@ class FakeRoutes:
         assert body["routingPreference"] == "TRAFFIC_AWARE"
         self.calls.append(body)
         minutes = self.minutes.pop(0) if len(self.minutes) > 1 else self.minutes[0]
-        return httpx.Response(200, json={"routes": [{"duration": f"{minutes * 60}s"}]})
+        assert "routes.staticDuration" in request.headers["X-Goog-FieldMask"]
+        route = {"duration": f"{minutes * 60}s"}
+        if self.free is not None:
+            route["staticDuration"] = f"{self.free * 60}s"
+        return httpx.Response(200, json={"routes": [route]})
 
 
 class Clock(datetime):
@@ -102,8 +108,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(avisos_module, "datetime", Clock)
     store = LocalStore("principal", tmp_path / "estado.json")
 
-    def build(minutes):
-        routes = FakeRoutes(minutes)
+    def build(minutes, free=None):
+        routes = FakeRoutes(minutes, free)
         service = Avisos(
             AIRPORTS,
             credentials=SimpleNamespace(valid=True, token="acceso"),
@@ -313,8 +319,8 @@ async def test_cinema_counts_parking_and_popcorn(world):
     assert fake_gmail.sent == []
     await tick(service, store, at(19, 58))
     assert [body for _, _, body in fake_gmail.sent] == [
-        "Doctor, le recuerdo salir en 15 minutos para su cine: Los juegos del hambre; ya "
-        "conté el estacionamiento y la fila de palomitas."
+        # Se cuenta el estacionamiento y las palomitas, pero no se dice.
+        "Doctor, le recuerdo salir en 15 minutos para su cine: Los juegos del hambre."
     ]
     await tick(service, store, at(20, 5))
     assert asked == [("Cine: Los juegos del hambre", False)]  # Se estima una sola vez.
@@ -409,3 +415,35 @@ async def test_without_valid_icloud_notices_go_to_own_gmail(world, monkeypatch, 
     service, _ = build([30])
     await service.speak("Hola.")
     assert fake_gmail.sent == [(["dr@example.com"], "Aviso de JARVIS", "Hola.")]
+
+
+def test_heavy_traffic_needs_thirty_percent_and_eight_minutes():
+    from app.avisos import heavy_traffic
+
+    assert heavy_traffic(40, 30) is True  # +33 % y +10 min.
+    assert heavy_traffic(13, 8) is False  # +62 %, pero solo 5 minutos más.
+    assert heavy_traffic(70, 60) is False  # +10 min, pero solo 17 %.
+    assert heavy_traffic(40, None) is False
+    assert heavy_traffic(None, 30) is False
+
+
+@pytest.mark.parametrize(
+    "minutes, free, expected",
+    [
+        (
+            40,
+            25,
+            "Doctor, le recomiendo salir en 15 minutos para su cita, porque hay mucho tráfico.",
+        ),
+        (30, 27, "Doctor, le recuerdo salir en 15 minutos para su cita."),
+        (30, None, "Doctor, le recuerdo salir en 15 minutos para su cita."),
+    ],
+)
+async def test_traffic_is_only_mentioned_when_heavy(world, minutes, free, expected):
+    store, fake_gmail, build = world
+    service, _ = build([minutes], free)
+    # Cita a las 12:00: sale a las 12:00 − camino; primer aviso 20 minutos antes.
+    when = at(12) - timedelta(minutes=minutes + 20)
+    await tick(service, store, when - timedelta(minutes=30))
+    await tick(service, store, when)
+    assert [body for _, _, body in fake_gmail.sent] == [expected]

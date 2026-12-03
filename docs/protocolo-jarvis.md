@@ -101,3 +101,12 @@ en docs/notas-tecnicas.md.
 
 - Antes del 21/01/2027: activar la cuenta de pago de Google Cloud y usar
   el crédito restante.
+
+## Pendientes sin fecha (aprobados por él)
+
+- Accidentes en el camino: TomTom Traffic Incidents (gratis hasta 2,500 consultas al
+  día; cuenta y llave nuevas) para que el aviso de salida diga «hay un accidente».
+- Oído: se trabó a las 18:34 del 02/12 sin recuperarse solo; 1.5 s de silencio corta
+  órdenes largas; «gracias / eso es todo» debe cerrar la plática; bocina y AirPods
+  (usar el micrófono de la Mac).
+- Interfaz de JARVIS en la Mac vieja, donde vivirá siempre prendido.

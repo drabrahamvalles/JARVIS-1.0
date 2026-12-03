@@ -62,6 +62,10 @@ UBICACION_VIEJA = timedelta(hours=12)
 YA_SALIO_METROS = 300
 MAX_CONSULTAS_DIA = 60
 SIN_CAMINO_ANTES = timedelta(minutes=30)
+# «Hay mucho tráfico» solo si el camino de hoy tarda al menos 30 % más que con la calle
+# libre y al menos 8 minutos más. Si no, el aviso no menciona el tráfico.
+TRAFICO_PESADO_PROPORCION = 1.3
+TRAFICO_PESADO_MINUTOS = 8
 _CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
@@ -131,12 +135,26 @@ def plan_for(event: Evento, start: datetime, airports: dict[str, str]) -> Plan:
     return Plan(start - lead, destination, "al aeropuerto para tomar su vuelo")
 
 
-def message_for(notice: str, plan: Plan, detail: str = "") -> str:
-    """Avisos cortos: lo justo para saber qué hacer."""
+def heavy_traffic(minutes: int | None, free: int | None) -> bool:
+    """¿El tráfico de hoy es fuera de lo normal? (camino con tráfico vs. calle libre)."""
+    if not minutes or not free:
+        return False
+    return minutes >= free * TRAFICO_PESADO_PROPORCION and minutes - free >= TRAFICO_PESADO_MINUTOS
+
+
+def message_for(notice: str, plan: Plan, heavy: bool = False) -> str:
+    """Avisos cortos: lo justo para saber qué hacer. El tiempo extra al llegar
+    (estacionarse, caminar) se cuenta pero no se dice; el tráfico, solo si es pesado."""
     if notice == "aviso_15":
-        extra = f"; ya conté {detail}" if detail else ""
-        return f"{trato.inicio()}, le recuerdo salir en 15 minutos {plan.frase}{extra}."
+        if heavy:
+            return (
+                f"{trato.inicio()}, le recomiendo salir en 15 minutos {plan.frase}, "
+                "porque hay mucho tráfico."
+            )
+        return f"{trato.inicio()}, le recuerdo salir en 15 minutos {plan.frase}."
     if notice == "aviso_hora":
+        if heavy:
+            return f"{trato.inicio()}, ya es hora de salir {plan.frase}; hay mucho tráfico."
         return f"{trato.inicio()}, ya es hora de salir {plan.frase}."
     return f"{trato.inicio()}, ya va tarde: salga ya {plan.frase}."
 
@@ -225,6 +243,12 @@ class Avisos:
     async def travel_minutes(
         self, origin: tuple[float, float], destination: str, departure: datetime | None
     ) -> int | None:
+        return (await self.travel(origin, destination, departure))[0]
+
+    async def travel(
+        self, origin: tuple[float, float], destination: str, departure: datetime | None
+    ) -> tuple[int | None, int | None]:
+        """Minutos de camino con tráfico y, si Google lo da, con la calle libre."""
         token, project = await run_in_threadpool(self._token)
         body: dict[str, Any] = {
             "origin": {"location": {"latLng": {"latitude": origin[0], "longitude": origin[1]}}},
@@ -245,23 +269,27 @@ class Avisos:
                     headers={
                         "Authorization": f"Bearer {token}",
                         "X-Goog-User-Project": project,
-                        "X-Goog-FieldMask": "routes.duration",
+                        "X-Goog-FieldMask": "routes.duration,routes.staticDuration",
                     },
                     json=body,
                 )
         except httpx.HTTPError as exc:
             # Sin red: se usa el cálculo anterior o el aviso simple.
             usage_logger.info("routes_api error=%s", type(exc).__name__)
-            return None
+            return None, None
         usage_logger.info("routes_api status=%d", response.status_code)
         if response.status_code != 200:
-            return None
+            return None, None
         routes = response.json().get("routes") or []
         try:
             seconds = int(str(routes[0]["duration"]).rstrip("s"))
         except (IndexError, KeyError, ValueError):
-            return None
-        return max(1, round(seconds / 60))
+            return None, None
+        try:
+            free = max(1, round(int(str(routes[0]["staticDuration"]).rstrip("s")) / 60))
+        except (KeyError, ValueError):
+            free = None
+        return max(1, round(seconds / 60)), free
 
     async def _to_self(self, subject: str, text: str) -> None:
         """Correo de JARVIS a él mismo: a su iCloud (AVISOS_CORREO) o, si no, a su Gmail."""
@@ -380,7 +408,6 @@ class Avisos:
                     margin = fallback(saved is not None)
                 info["margen"] = margin.to_dict()
         extra = int((info.get("margen") or {}).get("minutos") or 0)
-        detail = str((info.get("margen") or {}).get("detalle") or "")
 
         if plan.destino and here is not None and not info.get("aviso_tarde"):
             leave = plan.llegada - timedelta(minutes=minutes + extra) if minutes else None
@@ -391,9 +418,10 @@ class Avisos:
             if (age is None or age >= every) and calls < MAX_CONSULTAS_DIA:
                 calls += 1
                 departure = leave if leave is not None and leave > now else None
-                new = await self.travel_minutes(here, plan.destino, departure)
+                new, free = await self.travel(here, plan.destino, departure)
                 if new is not None:
                     minutes = info["minutos"] = new
+                    info["sin_trafico"] = free
                     info["calculado_en"] = now.isoformat()
 
         if minutes is None:
@@ -417,7 +445,8 @@ class Avisos:
         if notice == "aviso_tarde" and not still_there(info, here, location, left_at):
             info[notice] = "sin_aviso"
             return calls
-        await self.speak(message_for(notice, plan, detail))
+        heavy = heavy_traffic(minutes, info.get("sin_trafico"))
+        await self.speak(message_for(notice, plan, heavy))
         for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:
             info.setdefault(earlier, now.isoformat())
         if here and "origen" not in info:
