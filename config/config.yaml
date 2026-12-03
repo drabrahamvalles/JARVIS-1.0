@@ -287,3 +287,5 @@ max_output_tokens_captura: 1200
 tamano_maximo_imagen_bytes: 5000000
 hora_recordatorio_por_defecto: "09:00"
 max_rondas_herramientas: 3
+# Aprobado por él (02/12/2026): ~1 centavo de dólar por búsqueda, solo cuando hace falta.
+busqueda_web: true

@@ -83,6 +83,8 @@ YA_LLEGO_MINUTOS = 3
 _IATA = re.compile(r"\b[A-Z]{3}\b")
 # (aviso, minutos antes de la hora real de salida)
 AVISOS = (("aviso_15", 20), ("aviso_hora", 5), ("aviso_tarde", 0))
+# Juntas en línea (Zoom, Meet, Teams): no hay camino; 15 y 2 minutos antes de empezar.
+AVISOS_VIRTUALES = (("virtual_15", 15), ("virtual_2", 2))
 
 
 _COORDS = re.compile(r"^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$")
@@ -157,6 +159,20 @@ def message_for(notice: str, plan: Plan, heavy: bool = False) -> str:
             return f"{trato.inicio()}, ya es hora de salir {plan.frase}; hay mucho tráfico."
         return f"{trato.inicio()}, ya es hora de salir {plan.frase}."
     return f"{trato.inicio()}, ya va tarde: salga ya {plan.frase}."
+
+
+def every_ten_minutes(now: datetime) -> bool:
+    """El despertador suena cada 2 minutos; lo demás (rutina, recados) va cada 10."""
+    return now.minute % 10 < 2
+
+
+def virtual_message(event: Evento, minutes: int) -> str:
+    """«Doctor, su junta por Zoom empieza en 15 minutos.»"""
+    title = _lower_first(event.titulo)
+    platform = event.virtual or ""
+    key = platform.split()[-1].casefold() if platform else ""
+    by = f" por {platform}" if platform and key not in title.casefold() else ""
+    return f"{trato.inicio()}, su {title}{by} empieza en {minutes} minutos."
 
 
 def _start(event: Evento, zone: ZoneInfo) -> datetime | None:
@@ -370,6 +386,31 @@ class Avisos:
             raise errors[0]
         return {"hablados": spoken}
 
+    async def _virtual(
+        self,
+        event: Evento,
+        start: datetime,
+        now: datetime,
+        tracked: dict[str, dict[str, Any]],
+        spoken: list[str],
+    ) -> None:
+        """Junta en línea: «empieza en 15 minutos» y «empieza en 2 minutos»."""
+        info = tracked.setdefault(f"{event.id}@{event.inicio}", {})
+        due = None
+        for notice, before in AVISOS_VIRTUALES:
+            # El despertador suena cada 2 minutos: se acepta 1 minuto antes para que el
+            # aviso de «15 minutos» no llegue diciendo «14».
+            if now >= start - timedelta(minutes=before + 1):
+                due = (notice, before)
+        if due is None or info.get(due[0]):
+            return
+        notice, before = due
+        left = max(1, round((start - now).total_seconds() / 60))
+        await self.speak(virtual_message(event, min(before, left)))
+        for earlier, _ in AVISOS_VIRTUALES[: [n for n, _ in AVISOS_VIRTUALES].index(notice) + 1]:
+            info.setdefault(earlier, now.isoformat())
+        spoken.append(event.titulo)
+
     async def _handle(
         self,
         event: Evento,
@@ -387,6 +428,9 @@ class Avisos:
         """Revisa un evento y dice el aviso que toque. Devuelve las consultas de ruta usadas."""
         start = _start(event, zone)
         if start is None or not now <= start <= now + HORIZONTE:
+            return calls
+        if event.virtual:
+            await self._virtual(event, start, now, tracked, spoken)
             return calls
         plan = plan_for(event, start, self.airports)
         # «Consultorio» o «Cita en el hospital» se traducen al lugar guardado.
@@ -444,7 +488,11 @@ class Avisos:
             return calls
         if notice == "aviso_tarde" and not still_there(info, here, location, left_at):
             info[notice] = "sin_aviso"
-            return calls
+            if info.get("aviso_hora"):
+                return calls
+            # La revisión de cada 10 minutos cayó después de la ventana de «ya es hora» (5
+            # minutos): sin pruebas de que siga ahí no se le regaña, pero sí se le dice.
+            notice = "aviso_hora"
         heavy = heavy_traffic(minutes, info.get("sin_trafico"))
         await self.speak(message_for(notice, plan, heavy))
         for earlier, _ in AVISOS[: [n for n, _ in AVISOS].index(notice) + 1]:

@@ -107,6 +107,9 @@ class AppConfig(BaseModel):
     tamano_maximo_imagen_bytes: int = Field(default=5_000_000, ge=1)
     hora_recordatorio_por_defecto: str = "09:00"
     max_rondas_herramientas: int = Field(default=3, ge=0, le=6)
+    # Búsqueda web de OpenAI para datos actuales (partidos, noticias, horarios). Se paga
+    # por búsqueda (unos 10 USD por 1,000), sin cobro mensual fijo.
+    busqueda_web: bool = False
 
     @field_validator("zona_horaria_por_defecto", "zona_casa")
     @classmethod

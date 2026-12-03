@@ -1,6 +1,7 @@
 #!/bin/sh
-# Convierte jarvis-despertador en el revisor de avisos de salida: corre cada 10 minutos de
-# 4:00 a 23:50 (hora de Monterrey; desde las 4 por los vuelos temprano), sigue despertando
+# Convierte jarvis-despertador en el revisor de avisos de salida: corre cada 2 minutos de
+# 4:00 a 23:58 (para que «ya es hora de salir» y «su junta empieza en 2 minutos» lleguen a
+# tiempo; las preguntas de rutina y los recados siguen cada 10 minutos dentro del servidor) (hora de Monterrey; desde las 4 por los vuelos temprano), sigue despertando
 # al servidor y llama POST /tareas/avisos con el token, que nunca se imprime.
 set -eu
 
@@ -16,11 +17,11 @@ token="$(gcloud secrets versions access latest --secret=JARVIS_TOKEN --project="
 gcloud scheduler jobs update http jarvis-despertador \
     --project="$project" \
     --location=us-central1 \
-    --schedule='*/10 4-23 * * *' \
+    --schedule='*/2 4-23 * * *' \
     --time-zone='America/Monterrey' \
     --uri="$url/tareas/avisos" \
     --http-method=POST \
     "--update-headers=Authorization=Bearer $token" \
     --quiet >/dev/null
 unset token
-printf 'jarvis-despertador llama /tareas/avisos cada 10 minutos de 4:00 a 23:50.\n'
+printf 'jarvis-despertador llama /tareas/avisos cada 2 minutos de 4:00 a 23:58.\n'

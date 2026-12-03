@@ -112,7 +112,7 @@ def test_real_sdk_function_call_roundtrip_through_api(config, monkeypatch):
     assert requests[0]["model"] == config.modelo_rapido
     assert requests[0]["reasoning"] == {"mode": "standard", "effort": "low"}
     assert requests[0]["store"] is False
-    assert any(tool["name"] == "obtener_hora_actual" for tool in requests[0]["tools"])
+    assert any(tool.get("name") == "obtener_hora_actual" for tool in requests[0]["tools"])
     result_item = requests[1]["input"][-1]
     assert result_item["type"] == "function_call_output"
     assert result_item["call_id"] == "call_1"
@@ -449,3 +449,33 @@ def test_stale_conversation_is_treated_as_a_new_request(config, tmp_path):
     assert 19 < age < 21
     brain._minutes_since_last = age
     assert "petición nueva" in brain._gap_note()
+
+
+def test_spoken_answer_drops_web_sources():
+    from app.brain import spoken_answer
+
+    text = (
+        "Mañana Rayados juega a las 7 de la noche contra Tigres "
+        "([espn.com.mx](https://www.espn.com.mx/futbol/partido?utm_source=openai)). "
+        "Más en [Liga MX](https://ligamx.net) o https://x.com/rayados."
+    )
+    assert spoken_answer(text) == (
+        "Mañana Rayados juega a las 7 de la noche contra Tigres. Más en Liga MX o."
+    )
+    assert spoken_answer("Listo, doctor.") == "Listo, doctor."
+
+
+async def test_web_search_tool_only_when_enabled(config):
+    seen = []
+
+    async def create(**kwargs):
+        seen.append(kwargs["tools"])
+        return response()
+
+    on = make_brain(config.model_copy(update={"busqueda_web": True}), create)
+    await on.ask(AskRequest(texto="¿A qué hora juega Rayados mañana?"), CONTEXT)
+    off = make_brain(config.model_copy(update={"busqueda_web": False}), create)
+    await off.ask(AskRequest(texto="¿A qué hora juega Rayados mañana?"), CONTEXT)
+    search = [tool for tool in seen[0] if tool.get("type") == "web_search"]
+    assert search and search[0]["user_location"]["country"] == "MX"
+    assert not any(tool.get("type") == "web_search" for tool in seen[1])

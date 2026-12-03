@@ -578,3 +578,27 @@ crea en el iPhone (ver [la guía del Atajo](atajos/consulta-por-voz.md)).
   Google. Google con cuenta: `authuser=<correo>`; Drive por tema:
   `drive.google.com/drive/search?q=…&authuser=…`. `recordar_dato` guarda cuentas y
   direcciones aunque se digan de pasada.
+
+## Búsqueda web (02/12/2026)
+
+JARVIS usa la herramienta `web_search` de OpenAI (Responses API) para datos actuales:
+partidos, noticias, horarios o precios de negocios. Se activa con `busqueda_web: true` en
+`config/config.yaml`. Se paga por uso (unos 10 USD por 1,000 búsquedas más los tokens de
+los resultados), sin cobro mensual fijo; él lo aprobó. Cada búsqueda queda en el registro
+como `busqueda_web llamadas=N`. `spoken_answer` quita de la respuesta las fuentes y
+direcciones que agrega la búsqueda, para que la voz no las lea. Las preguntas ya no abren
+Safari: `preparar_en_mac` es solo para «abre…».
+
+Avisos de salida: si la revisión de cada 10 minutos cae después de la ventana de «ya es
+hora» (5 minutos) y no hay ubicación reciente para el «ya va tarde», se dice «ya es hora
+de salir» una vez en lugar de quedarse callado.
+
+Juntas en línea (02/12/2026): si el evento trae Zoom, Google Meet o Teams (en el título, la
+ubicación, la descripción o el enlace de Meet), no se calcula camino: «su junta por Zoom
+empieza en 15 minutos» y «…en 2 minutos». La descripción solo se revisa para detectar la
+plataforma; no se guarda ni se manda al modelo.
+
+El despertador (`jarvis-despertador`) llama `/tareas/avisos` cada 2 minutos de 4:00 a
+23:58 (`infra/cloud-scheduler/programar-avisos.sh`). Las preguntas de rutina y los recados
+de WhatsApp corren solo en los minutos 0–1 de cada decena (`every_ten_minutes`), como
+antes. Sigue siendo un solo trabajo de Cloud Scheduler (sin costo fijo nuevo).

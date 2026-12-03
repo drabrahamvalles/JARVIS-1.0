@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app import recados, salud, tareas_mac
-from app.avisos import Avisos
+from app.avisos import Avisos, every_ten_minutes
 from app.brain import Brain, BrainError
 from app.briefing import Briefing, BriefingError
 from app.calendario import CalendarioError, CalendarioNoConfigurado
@@ -463,7 +463,8 @@ def create_app(
 
     @application.post("/tareas/avisos", dependencies=[Depends(require_token)])
     async def avisos(request: Request) -> dict:
-        """El despertador la llama cada 10 minutos: avisa cuándo salir a cada evento."""
+        """El despertador la llama cada 2 minutos: avisa cuándo salir a cada evento y de
+        las juntas en línea. Las preguntas de rutina y los recados siguen cada 10 minutos."""
         service = request.app.state.avisos
         context = await run_in_threadpool(
             request.app.state.resolver.resolve, WhoopRequest(), request.app.state.config
@@ -474,12 +475,13 @@ def create_app(
         try:
             async with asyncio.timeout(60):
                 result = await service.run(context.store, zone)
-                # Aprender lugares y hacer preguntas por iniciativa propia (según la hora).
-                result.update(await Rutina(service.speak).run(context.store, zone))
-                # Recados de WhatsApp: decirlos si es buen momento.
-                result.update(
-                    await recados.deliver(context.store, zone, service.speak, service.notify)
-                )
+                if every_ten_minutes(datetime.now(ZoneInfo(zone))):
+                    # Aprender lugares y hacer preguntas por iniciativa propia (según la hora).
+                    result.update(await Rutina(service.speak).run(context.store, zone))
+                    # Recados de WhatsApp: decirlos si es buen momento.
+                    result.update(
+                        await recados.deliver(context.store, zone, service.speak, service.notify)
+                    )
         except (CalendarioNoConfigurado, GmailNoConfigurado):
             return {"hablados": []}
         except (CalendarioError, GmailError, TimeoutError, httpx.HTTPError) as exc:

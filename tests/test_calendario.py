@@ -322,3 +322,25 @@ async def test_create_event_twice_does_not_duplicate(google, tmp_path):
     # Otra hora sí es otro evento.
     await crear_evento("Cena con la abuela", f"{future} 21:00", None, None, context=context)
     assert len(google.created) == 2
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ({"summary": "Junta de residentes", "location": "https://us02web.zoom.us/j/123"}, "Zoom"),
+        ({"summary": "Clase por Zoom"}, "Zoom"),
+        (
+            {"summary": "Sesión", "description": "Únete: https://meet.google.com/abc-defg-hij"},
+            "Google Meet",
+        ),
+        ({"summary": "Sesión", "hangoutLink": "https://meet.google.com/abc"}, "Google Meet"),
+        (
+            {"summary": "Revisión", "description": "https://teams.microsoft.com/l/meetup-join/x"},
+            "Teams",
+        ),
+        ({"summary": "Consulta", "location": "Hospital Zambrano"}, None),
+        ({"summary": "Cita con el Dr. Zoomer", "location": "Consultorio"}, None),
+    ],
+)
+def test_detects_online_meetings(raw, expected):
+    assert calendario.virtual_platform(raw) == expected

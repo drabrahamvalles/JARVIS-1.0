@@ -45,6 +45,8 @@ class Evento:
     todo_el_dia: bool
     lugar: str | None
     calendario: int
+    # «Zoom», «Google Meet» o «Teams» si es una junta en línea; None si es en persona.
+    virtual: str | None = None
 
     def para_modelo(self) -> dict[str, Any]:
         return {
@@ -83,6 +85,28 @@ def decode_event_id(value: str) -> tuple[int, str]:
     return int(index), event_id
 
 
+_VIRTUAL = (
+    ("Zoom", re.compile(r"zoom\.us/|\bzoom\b", re.IGNORECASE)),
+    ("Google Meet", re.compile(r"meet\.google\.com/|\bgoogle meet\b", re.IGNORECASE)),
+    ("Teams", re.compile(r"teams\.microsoft\.com/|teams\.live\.com/|\bteams\b", re.IGNORECASE)),
+)
+
+
+def virtual_platform(raw: dict[str, Any]) -> str | None:
+    """¿Es una junta en línea? Se busca el enlace o el nombre en el evento; la descripción
+    solo se revisa aquí y nunca se guarda ni se manda a nadie."""
+    solution = ((raw.get("conferenceData") or {}).get("conferenceSolution") or {}).get("name")
+    texts = [
+        str(raw.get(key) or "") for key in ("summary", "location", "description", "hangoutLink")
+    ]
+    texts.append(str(solution or ""))
+    joined = "\n".join(texts)[:20000]
+    for name, pattern in _VIRTUAL:
+        if pattern.search(joined):
+            return name
+    return "Google Meet" if raw.get("hangoutLink") else None
+
+
 def _parse_event(raw: dict[str, Any], calendar_index: int, zone: ZoneInfo) -> Evento | None:
     if raw.get("status") == "cancelled" or not isinstance(raw.get("id"), str):
         return None
@@ -112,6 +136,7 @@ def _parse_event(raw: dict[str, Any], calendar_index: int, zone: ZoneInfo) -> Ev
         todo_el_dia=all_day,
         lugar=str(place).strip()[:300] if place else None,
         calendario=calendar_index,
+        virtual=virtual_platform(raw),
     )
 
 

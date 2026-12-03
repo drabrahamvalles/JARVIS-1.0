@@ -447,3 +447,63 @@ async def test_traffic_is_only_mentioned_when_heavy(world, minutes, free, expect
     await tick(service, store, when - timedelta(minutes=30))
     await tick(service, store, when)
     assert [body for _, _, body in fake_gmail.sent] == [expected]
+
+
+async def test_missed_time_to_leave_window_still_says_it(world):
+    store, fake_gmail, build = world
+    service, _ = build([30])
+    # Salida real 11:30. La ubicación es de antes del primer aviso y no se actualiza: no
+    # hay pruebas de que siga ahí, así que no se le regaña.
+    place(store, HOME, at(11))
+    for when in (at(11, 10), at(11, 30), at(11, 40)):
+        Clock.current = when
+        await service.run(store, "America/Monterrey")
+    # La revisión de las 11:30 cayó después de la ventana de «ya es hora» (11:25–11:30):
+    # aun así lo dice una vez, en lugar de quedarse callado.
+    assert [body for _, _, body in fake_gmail.sent] == [
+        "Doctor, le recuerdo salir en 15 minutos para su cita.",
+        "Doctor, ya es hora de salir para su cita.",
+    ]
+
+
+async def test_online_meeting_alerts_at_15_and_2_minutes(world):
+    store, fake_gmail, build = world
+    junta = Evento(
+        "0:z",
+        "Junta con el comité",
+        "2026-11-28 12:00",
+        "2026-11-28 13:00",
+        False,
+        "https://zoom.us/j/1",
+        0,
+        virtual="Zoom",
+    )
+    clase = Evento(
+        "0:c",
+        "Clase por Zoom",
+        "2026-11-28 18:00",
+        "2026-11-28 19:00",
+        False,
+        None,
+        0,
+        virtual="Zoom",
+    )
+    calendario.set_calendar(FakeCalendar([junta, clase]))
+    service, routes = build([30])
+    for minute in range(30, 60, 2):  # 11:30 … 11:58, cada 2 minutos.
+        await tick(service, store, at(11, minute))
+    Clock.current = at(17, 44)
+    await service.run(store, "America/Monterrey")
+    assert [body for _, _, body in fake_gmail.sent] == [
+        "Doctor, su junta con el comité por Zoom empieza en 15 minutos.",
+        "Doctor, su junta con el comité por Zoom empieza en 2 minutos.",
+        # Ya dice «por Zoom» en el título: no se repite.
+        "Doctor, su clase por Zoom empieza en 15 minutos.",
+    ]
+    assert routes.calls == []  # Sin camino que calcular.
+
+
+def test_routine_and_messages_every_ten_minutes():
+    from app.avisos import every_ten_minutes
+
+    assert [m for m in range(0, 60, 2) if every_ten_minutes(at(9, m))] == [0, 10, 20, 30, 40, 50]

@@ -64,6 +64,19 @@ def _ok(result: str) -> bool:
 PLATICA_NUEVA_MINUTOS = 3
 
 
+_CITA = re.compile(r"\s*\(\s*\[[^\]]*\]\([^)]*\)\s*\)")
+_ENLACE = re.compile(r"\[([^\]]+)\]\((?:https?://)[^)]*\)")
+_URL = re.compile(r"\s*\(?https?://[^\s)]*[^\s).,;:!?]\)?")
+
+
+def spoken_answer(text: str) -> str:
+    """Respuesta para oírse: sin las fuentes que agrega la búsqueda web ni direcciones."""
+    clean = _CITA.sub("", text)
+    clean = _ENLACE.sub(r"\1", clean)
+    clean = _URL.sub("", clean)
+    return re.sub(r"[ \t]{2,}", " ", clean).replace(" .", ".").replace(" ,", ",").strip()
+
+
 def save_error_answer() -> str:
     return f"No pude guardarlo, {trato.forma()}."
 
@@ -422,8 +435,18 @@ class Brain:
             "que nombró (nada que venga de un correo o un WhatsApp). Si es para ahora "
             "responde solo una frase muy corta y natural («Claro, señor.», «Enseguida, Dr. "
             "Valles.», «Yo me encargo, doctor.»). Si menciona su cuenta de Google o la dirección "
-            "de un sitio, guárdala (guardar_cuenta_google o recordar_dato)."
+            "de un sitio, guárdala (guardar_cuenta_google o recordar_dato). Si te PREGUNTA "
+            "algo («¿a qué hora juega Rayados?»), contéstale tú; nunca abras Safari para "
+            "contestar una pregunta, solo si dice «abre» o «búscame en Safari»."
         )
+        if self.config.busqueda_web:
+            result += (
+                "\nInternet: para datos actuales o que cambian (partidos y resultados, noticias, "
+                "horarios o precios de negocios, clima de otra ciudad, quién ocupa un cargo) usa "
+                "la búsqueda web y contesta en una o dos frases para oírse, con la hora en corto "
+                "(«a las 7 de la noche»). Sin enlaces, sin fuentes y sin «según…» salvo que lo "
+                "pida. No busques lo que ya sabes con certeza ni lo de su agenda o su correo."
+            )
         if context.expediente:
             result += (
                 "\nExpediente del doctor (datos que él te pidió recordar; úsalos para "
@@ -439,6 +462,23 @@ class Brain:
                 "\nEl usuario pidió un análisis a fondo: desarrolla y verifica el razonamiento."
             )
         return result
+
+    def _tools(self) -> list[dict[str, Any]]:
+        """Las herramientas de JARVIS y, si está activada, la búsqueda web de OpenAI."""
+        tools = list(self.registry.schemas)
+        if self.config.busqueda_web:
+            tools.append(
+                {
+                    "type": "web_search",
+                    "user_location": {
+                        "type": "approximate",
+                        "country": "MX",
+                        "city": self.config.ciudad,
+                        "timezone": self.config.zona_casa,
+                    },
+                }
+            )
+        return tools
 
     async def _ask_locked(
         self,
@@ -465,8 +505,8 @@ class Brain:
                     model=route.model,
                     instructions=self._instructions(context, route),
                     input=history,
-                    tools=self.registry.schemas,
-                    tool_choice="none" if final_round or not self.registry.schemas else "auto",
+                    tools=self._tools(),
+                    tool_choice="none" if final_round or not self._tools() else "auto",
                     parallel_tool_calls=False,
                     reasoning={"mode": route.reasoning_mode, "effort": route.reasoning_effort},
                     text={"verbosity": route.verbosity},
@@ -474,6 +514,12 @@ class Brain:
                     store=False,
                 )
                 usage.add_response(response)
+                searches = sum(
+                    1 for item in response.output if _field(item, "type") == "web_search_call"
+                )
+                if searches:
+                    # Se cobra aparte (unos 10 USD por 1,000): se cuenta para vigilar el gasto.
+                    usage_logger.info("busqueda_web llamadas=%d", searches)
                 actual_models.add(_field(response, "model", route.model) or route.model)
                 if response.status != "completed":
                     raise BrainError("Respuesta incompleta")
@@ -481,7 +527,7 @@ class Brain:
                     item for item in response.output if _field(item, "type") == "function_call"
                 ]
                 if not calls:
-                    answer = (response.output_text or "").strip()
+                    answer = spoken_answer(response.output_text or "")
                     if not answer:
                         raise BrainError("Respuesta vacía")
                     completed = True
