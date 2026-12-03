@@ -7,11 +7,16 @@ habla no escucha.
 
 ## Conversación natural
 
-- **Solo «Jarvis»:** contesta algo corto («¿Sí, señor?», «Dígame, doctor») y durante 8
+- **Solo «Jarvis»:** contesta algo corto («¿Sí, señor?», «Dígame, doctor») y durante 6
   segundos lo que diga cuenta como pregunta, sin repetir «Jarvis».
-- **Después de cada respuesta** (y de cada «Claro, yo me encargo»): durante 8 segundos
-  lo que digas cuenta sin decir «Jarvis», como en una plática («Nada, señor» → «entonces
-  agrega…»; «¿Lo envío?» → «sí»).
+- **Después de cada respuesta** (y de cada «Claro, yo me encargo»): durante 3 segundos lo
+  que digas cuenta sin decir «Jarvis», como en una plática («Nada, señor» → «entonces
+  agrega…»). Si no empiezas a hablar en ese tiempo, vuelve a esperar «Jarvis».
+- **Si JARVIS te preguntó algo** («¿Lo envío?»): te da 8 segundos para contestar, y
+  «sí, gracias» cuenta como «sí».
+- **Para callarlo:** «gracias», «listo», «sí, gracias», «es todo», «eso es todo», «nada
+  más», «adiós», «hasta luego», «déjalo así» (con o sin «Jarvis»). No contesta, no va al
+  servidor y vuelve a esperar «Jarvis».
 - **«¿Estás ahí?», «¿estás despierto?», «¿me escuchas?»:** contesta al instante, sin ir al
   servidor («Sí, señor, aquí estoy», «Para usted, siempre, doctor»…).
 

@@ -55,9 +55,26 @@ let waitAfterBareWake: TimeInterval = 3
 // La pregunta se da por terminada cuando el MICRÓFONO lleva ese silencio (el texto del
 // reconocimiento llega con retraso y cortaba a media frase). Tope por si hay ruido.
 let maxCommandSeconds: TimeInterval = 25
-let followUpWithin: TimeInterval = 8
+// Después de contestar escucha unos segundos sin que diga «Jarvis»: 3 normalmente, 8 si
+// JARVIS le hizo una pregunta («¿Lo envío?») y 6 después de «¿Sí, señor?» o «Aquí estoy».
+// Si no empieza a hablar en ese tiempo, vuelve a esperar «Jarvis».
+let followUpWithin: TimeInterval = 3
+let followUpAfterQuestion: TimeInterval = 8
+let followUpAfterBareWake: TimeInterval = 6
 // El texto de Apple llega con retraso: margen para reconocer que empezó a hablar a tiempo.
-let followUpLag: TimeInterval = 2
+let followUpLag: TimeInterval = 1.5
+// Despedidas («gracias», «es todo», «adiós, Jarvis»): se calla y deja de escuchar, sin ir
+// al servidor. Toda la frase debe ser de estas palabras y llevar al menos una del núcleo.
+let dismissCore: Set<String> = [
+    "gracias", "listo", "todo", "adios", "bye", "bai", "nada", "luego", "dejalo", "seria",
+    "chao", "chau",
+]
+let dismissWords: Set<String> = dismissCore.union(wakeWords).union([
+    "si", "no", "es", "eso", "mas", "muchas", "mil", "hasta", "asi", "ok", "okay", "okey",
+    "ya", "por", "ahora", "esta", "bien", "senor", "doctor", "oye", "hey",
+])
+// Si JARVIS le preguntó algo, «sí, gracias» u «ok, gracias» es un sí, no una despedida.
+let affirmWords: Set<String> = ["si", "sip", "claro", "va", "ok", "okay", "okey", "dale", "sale"]
 let bareReplies = ["¿Sí, señor?", "Dígame, doctor.", "¿Sí, Dr. Valles?", "Aquí estoy.", "A sus órdenes."]
 // Órdenes («agenda…», «borra…», «abre…»): se contesta al instante, se hace en silencio y
 // solo se vuelve a hablar si algo falló.
@@ -173,6 +190,25 @@ func isPresenceCheck(_ text: String) -> Bool {
     guard !words.isEmpty, words.count <= 6 else { return false }
     return words.allSatisfy { presenceWords.contains($0) }
         && words.contains(where: { presenceCore.contains($0) })
+}
+
+/// ¿Se despide? («gracias», «listo», «eso es todo», «adiós, Jarvis»). Si JARVIS le hizo
+/// una pregunta, «sí, gracias» cuenta como respuesta y no como despedida.
+func isDismissal(_ text: String, answeringQuestion: Bool = false) -> Bool {
+    let words = text.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
+        .filter { !$0.isEmpty }
+    guard !words.isEmpty, words.count <= 6 else { return false }
+    if answeringQuestion && words.contains(where: { affirmWords.contains($0) }) { return false }
+    return words.allSatisfy { dismissWords.contains($0) }
+        && words.contains(where: { dismissCore.contains($0) })
+}
+
+/// Las últimas palabras antes de la última «Jarvis» («gracias, Jarvis» → «gracias,»).
+func textBeforeWake(_ transcript: String) -> String? {
+    let words = transcript.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard let index = words.lastIndex(where: { wakeWords.contains(fold($0)) }), index > 0
+    else { return nil }
+    return words[max(0, index - 4)..<index].joined(separator: " ")
 }
 
 /// ¿Contestó que sí escuchó el recado? «Sí», «ya lo escuché», «ok, gracias».
@@ -301,7 +337,28 @@ func selfTest() -> Never {
         failures += 1
         print("FALLA: orden «\(input)»")
     }
+    // (frase, ¿JARVIS le había preguntado algo?, ¿es despedida?)
+    let goodbyes: [(String, Bool, Bool)] = [
+        ("gracias", false, true), ("Listo.", false, true), ("sí, gracias", false, true),
+        ("eso es todo", false, true), ("es todo, Jarvis", false, true),
+        ("adiós Jarvis", false, true), ("Nada más, gracias", false, true),
+        ("hasta luego", false, true), ("muchas gracias, señor", false, true),
+        ("déjalo así", false, true), ("eso sería todo", false, true),
+        ("sí, gracias", true, false), ("ok gracias", true, false), ("no, gracias", true, true),
+        ("borra todo", false, false), ("gracias, ahora agenda la misa", false, false),
+        ("qué tengo mañana", false, false), ("sí", false, false), ("no", false, false),
+    ]
+    for (input, asked, expected) in goodbyes
+    where isDismissal(input, answeringQuestion: asked) != expected {
+        failures += 1
+        print("FALLA: despedida «\(input)»")
+    }
+    if textBeforeWake("bueno gracias Jarvis") != "bueno gracias" || textBeforeWake("Jarvis") != nil {
+        failures += 1
+        print("FALLA: palabras antes de Jarvis")
+    }
     let total = cases.count + 1 + answers.count + presence.count + questions.count + orders.count
+        + goodbyes.count + 1
     print(failures == 0 ? "Autoprueba OK (\(total) casos)" : "\(failures) fallas")
     exit(failures == 0 ? 0 : 1)
 }
@@ -400,6 +457,8 @@ final class Oido {
     var followUpUntil: Date?
     // Ya empezó a hablar dentro de la ventana: se le escucha hasta que termine.
     var capturing = false
+    // La última respuesta de JARVIS terminó en pregunta: «sí, gracias» es un sí.
+    var askedBack = false
 
     init(config: Config, token: String, recognizer: SFSpeechRecognizer) {
         self.config = config
@@ -530,7 +589,16 @@ final class Oido {
         if let result {
             let said = result.bestTranscription.formattedString
             heard = command(after: said)
+            // «Gracias, Jarvis» / «adiós, Jarvis»: el nombre va al final; no es «¿Sí, señor?».
+            if heard == "", let before = textBeforeWake(said), isDismissal(before + " jarvis") {
+                heard = before
+            }
             let inWindow = followUpUntil.map { Date() <= $0.addingTimeInterval(followUpLag) }
+            if inWindow == false && !capturing {
+                // Se acabó la ventana: lo siguiente necesita «Jarvis» y ya no es respuesta.
+                followUpUntil = nil
+                askedBack = false
+            }
             if heard == nil, capturing || inWindow == true {
                 let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty {
@@ -582,6 +650,8 @@ final class Oido {
         pending = nil
         followUpUntil = nil
         capturing = false
+        let answering = askedBack
+        askedBack = false
         guard !text.isEmpty else {
             // Solo dijo «Jarvis»: contesta y escucha lo que siga sin repetir su nombre.
             log("solo_jarvis")
@@ -589,9 +659,15 @@ final class Oido {
             say(bareReplies.randomElement() ?? "¿Sí, señor?") { [weak self] in
                 guard let self else { return }
                 self.busy = false
-                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                self.followUpUntil = Date().addingTimeInterval(followUpAfterBareWake)
                 self.listen()
             }
+            return
+        }
+        if isDismissal(text, answeringQuestion: answering) {
+            // «Gracias», «es todo», «adiós, Jarvis»: se calla y vuelve a esperar «Jarvis».
+            log("despedida")
+            listen()
             return
         }
         if isPresenceCheck(text) {
@@ -601,7 +677,7 @@ final class Oido {
                 guard let self else { return }
                 self.busy = false
                 // «Aquí estoy, señor» invita a seguir: lo siguiente cuenta sin «Jarvis».
-                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                self.followUpUntil = Date().addingTimeInterval(followUpAfterBareWake)
                 self.listen()
             }
             return
@@ -626,11 +702,14 @@ final class Oido {
         }
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            let finishTurn = {
+            let finishTurn = { (question: Bool) in
                 self.busy = false
                 // Como en una plática: lo que diga en los siguientes segundos cuenta aunque
                 // no diga «Jarvis» («Nada, señor» → «entonces agrega…»; «¿Lo envío?» → «sí»).
-                self.followUpUntil = Date().addingTimeInterval(followUpWithin)
+                // Si le preguntó algo, le da más tiempo para pensar la respuesta.
+                self.askedBack = question
+                self.followUpUntil = Date().addingTimeInterval(
+                    question ? followUpAfterQuestion : followUpWithin)
                 self.listen()
                 // Si pidió abrir algo («abre YouTube»), se abre ya, sin esperar el minuto.
                 self.tick()
@@ -638,11 +717,11 @@ final class Oido {
             // Ya dijo «Claro, yo me encargo» y salió bien: no hay nada más que decir.
             if acknowledged && outcome == "hecha" {
                 log("orden_hecha")
-                finishTurn()
+                finishTurn(false)
                 return
             }
             if outcome == "fallo" { log("orden_fallo") }
-            self.say(answer) { finishTurn() }
+            self.say(answer) { finishTurn(asksBack(answer)) }
         }
     }
 
