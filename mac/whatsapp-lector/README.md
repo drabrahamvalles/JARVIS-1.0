@@ -35,6 +35,25 @@ no se puede comparar con Contactos y ese autor va como «alguien».
    conteos, cuántos autores de grupo tienen teléfono y cuántos contactos con teléfono
    hay; no manda nada ni muestra nombres.
 
+## Instalar en una Mac vieja (Intel, sin Xcode ni gcloud)
+
+Para una Mac que no puede instalar las herramientas de Xcode (por ejemplo, una MacBook Air
+2017 con macOS 12):
+
+1. **En la Mac nueva:** `mac/whatsapp-lector/empaquetar-intel.sh '<URL_CLOUD_RUN>'`.
+   Compila para Intel y macOS 12 y deja la carpeta `~/Desktop/JARVIS-WhatsApp` con el
+   programa, el instalador y la URL (sin token).
+2. Copia el token al portapapeles en la Mac nueva (no se muestra):
+   `gcloud secrets versions access latest --secret=JARVIS_TOKEN --project=<PROYECTO> | tr -d '\n' | pbcopy`.
+   Con la misma cuenta de Apple, el portapapeles pasa a la Mac vieja.
+3. Pasa la carpeta por **AirDrop** a la Mac vieja (queda en Descargas).
+4. **En la Mac vieja**, Terminal: `sh ~/Downloads/JARVIS-WhatsApp/instalar.sh` y pega el
+   token cuando lo pida (no se ve). El instalador lo guarda en el Llavero y borra el
+   portapapeles. En la Mac nueva bórralo también: `printf '' | pbcopy`.
+5. Preferencias del Sistema → Seguridad y privacidad → Privacidad → **Acceso total al
+   disco** → candado → **+** → Cmd+Shift+G → `~/.jarvis/bin/whatsapp-lector`.
+6. Prueba: `~/.jarvis/bin/whatsapp-lector --revisar` (no manda nada).
+
 ## Datos
 
 - El token de JARVIS vive en el Llavero (servicio `jarvis`, cuenta `token`).
